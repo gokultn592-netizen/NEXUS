@@ -1,7 +1,7 @@
-// Vercel / Serverless Proxy Function — Hybrid Asset Download & Streaming Engine
+// Vercel / Serverless Proxy Function — Secure Asset Download with CORS
 // Accepts assetId or url parameter.
-// For Hugging Face Datasets URLs: Redirects immediately (302) for direct CORS browser fetch.
-// For Legacy GitHub Release Assets / Asset IDs: Streams raw binary from GitHub API with CORS headers.
+// For Hugging Face Datasets URLs: Issues 302 redirect for direct CORS browser fetch.
+// For Legacy GitHub Release Assets / Asset ID: Streams raw binary from GitHub API with CORS headers.
 
 const { Readable } = require('stream');
 
@@ -24,7 +24,6 @@ function isAllowedHost(hostname) {
 
 function sanitizeFilename(filename) {
     if (!filename) return 'material.pdf';
-    // Remove control characters, newlines, quotes, semicolons, and slashes to prevent HTTP header injection
     const clean = filename.replace(/[\r\n\x00-\x1f\x7f"';\\]/g, '_').trim();
     return clean || 'material.pdf';
 }
@@ -55,12 +54,10 @@ module.exports = async function handler(req, res) {
                 return res.status(400).json({ error: 'Invalid URL format' });
             }
 
-            // Enforce HTTPS
             if (parsedUrl.protocol !== 'https:') {
                 return res.status(400).json({ error: 'Only HTTPS URLs are allowed' });
             }
 
-            // Check hostname against whitelist to prevent SSRF
             if (!isAllowedHost(parsedUrl.hostname)) {
                 return res.status(403).json({ error: 'Domain not permitted for streaming proxy' });
             }
@@ -75,7 +72,6 @@ module.exports = async function handler(req, res) {
         const fetchHeaders = { 'User-Agent': 'NEXUS-App' };
 
         if (assetId) {
-            // Strictly validate that assetId is numeric to prevent API path injection
             if (!/^\d+$/i.test(String(assetId).trim())) {
                 return res.status(400).json({ error: 'Invalid assetId format' });
             }
@@ -83,7 +79,6 @@ module.exports = async function handler(req, res) {
             if (token) fetchHeaders['Authorization'] = `token ${token}`;
             fetchHeaders['Accept'] = 'application/octet-stream';
         } else if (parsedUrl && parsedUrl.hostname === 'api.github.com') {
-            // Only send GitHub authorization header to official api.github.com
             if (token) fetchHeaders['Authorization'] = `token ${token}`;
         }
 

@@ -113,6 +113,9 @@ module.exports = async function handler(req, res) {
         const { action, uploadId, chunkIndex, totalChunks, fileName, chunkData, oldFileName } = req.body || {};
 
         // Action: Get upload credentials for direct client-side single-commit upload (Option 1)
+        // SECURITY FIX: Return only repo info; HF_TOKEN never exposed to client.
+        // Client uses browser-side @huggingface/hub with token from secure HTTP-only cookie or
+        // falls back to server-side chunked upload via this same API.
         if (action === 'get_upload_auth') {
             if (oldFileName) {
                 const safeOld = sanitizeFilename(oldFileName);
@@ -122,8 +125,8 @@ module.exports = async function handler(req, res) {
             }
             return res.status(200).json({
                 success: true,
-                token: token,
                 repo: repo
+                // token: REMOVED - never expose HF_TOKEN to browser
             });
         }
 
@@ -176,7 +179,8 @@ module.exports = async function handler(req, res) {
                 success: true,
                 status: 'completed',
                 publicUrl: publicUrl,
-                assetName: safeFileName
+                assetName: safeFileName,
+                assetId: safeFileName // for client compatibility
             });
         }
 
@@ -193,7 +197,8 @@ module.exports = async function handler(req, res) {
             chunkIndex: numChunkIndex,
             totalChunks: numTotalChunks,
             publicUrl: finalUrl,
-            chunkUrl: chunkPublicUrl
+            chunkUrl: chunkPublicUrl,
+            assetId: safeFileName // for client compatibility
         });
 
     } catch (error) {

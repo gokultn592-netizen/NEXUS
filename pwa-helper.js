@@ -275,7 +275,7 @@ const pwaHelper = {
 
         const isGitHubUrl = (fileUrl || '').includes('github.com') || (fileUrl || '').includes('githubusercontent.com');
 
-        // For legacy GitHub URLs or asset IDs, use serverless proxy /api/download-file to bypass CORS
+        // For legacy GitHub URLs or asset IDs, use serverless proxy /api/download-file
         if (isGitHubUrl || assetId) {
             let apiUrl = '';
             if (assetId) {
