@@ -83,8 +83,9 @@
         return texture;
     }
 
-    // 4. Particle System Setup — 18,000 Particles
-    const PARTICLE_COUNT = 18000;
+    // 4. Particle System Setup — Adaptive Particle Count for Mobile & Desktop Performance
+    const isMobileViewport = window.innerWidth < 768;
+    const PARTICLE_COUNT = isMobileViewport ? 9000 : 14000;
     const CORE_RADIUS = 1.30;
     const OUTER_RADIUS = 2.05;
 
@@ -196,11 +197,18 @@
     let mouseY = 0;
     let targetRotX = 0;
     let targetRotY = 0;
+    let cachedRect = null;
 
     const mouse3D = new THREE.Vector3(999, 999, 0);
     const raycaster = new THREE.Raycaster();
     const mouse2D = new THREE.Vector2(-999, -999);
     const mousePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+
+    function updateCachedRect() {
+        cachedRect = renderer.domElement.getBoundingClientRect();
+    }
+
+    window.addEventListener('scroll', () => { cachedRect = null; }, { passive: true });
 
     window.addEventListener('mousemove', (e) => {
         const halfX = window.innerWidth / 2;
@@ -208,13 +216,16 @@
         mouseX = (e.clientX - halfX) / halfX;
         mouseY = (e.clientY - halfY) / halfY;
 
-        const rect = renderer.domElement.getBoundingClientRect();
+        if (!cachedRect) updateCachedRect();
+        const rect = cachedRect;
+        if (!rect || rect.width === 0 || rect.height === 0) return;
+
         mouse2D.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         mouse2D.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
         raycaster.setFromCamera(mouse2D, camera);
         raycaster.ray.intersectPlane(mousePlane, mouse3D);
-    });
+    }, { passive: true });
 
     // 6. Responsive Handling
     function handleResize() {
@@ -225,6 +236,7 @@
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         renderer.setSize(width, height, false);
+        cachedRect = null;
 
         if (width < 480) {
             camera.position.z = 5.1;
@@ -239,11 +251,47 @@
     resizeObserver.observe(container);
     handleResize();
 
-    // 7. Animation & Physics Loop
+    // 7. Animation & Physics Loop (Pauses when hidden or scrolled off-screen)
     const clock = new THREE.Clock();
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let isHeroVisible = true;
+    let isTabVisible = document.visibilityState !== 'hidden';
+    let sphereRafId = null;
+
+    if ('IntersectionObserver' in window) {
+        const heroObserver = new IntersectionObserver((entries) => {
+            isHeroVisible = entries[0]?.isIntersecting ?? true;
+            syncPlayback();
+        }, { threshold: 0.01 });
+        heroObserver.observe(container);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        isTabVisible = document.visibilityState !== 'hidden';
+        if (isTabVisible) {
+            clock.getDelta();
+        }
+        syncPlayback();
+    });
+
+    function syncPlayback() {
+        if (reducedMotion) return;
+        if (isHeroVisible && isTabVisible) {
+            if (sphereRafId === null) {
+                sphereRafId = requestAnimationFrame(animate);
+            }
+        } else if (sphereRafId !== null) {
+            cancelAnimationFrame(sphereRafId);
+            sphereRafId = null;
+        }
+    }
 
     function animate() {
-        requestAnimationFrame(animate);
+        if (!isHeroVisible || !isTabVisible) {
+            sphereRafId = null;
+            return;
+        }
+        sphereRafId = requestAnimationFrame(animate);
 
         const elapsedTime = clock.getElapsedTime();
         const posAttr = geometry.attributes.position;
@@ -360,5 +408,9 @@
         renderer.render(scene, camera);
     }
 
-    animate();
+    if (reducedMotion) {
+        renderer.render(scene, camera);
+    } else {
+        syncPlayback();
+    }
 })();

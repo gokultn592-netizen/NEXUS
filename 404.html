@@ -44,6 +44,8 @@
     <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
+    <script src="ambient-background.js?v=95" defer></script>
+    <script src="background-switcher.js?v=95" defer></script>
 
     <style>
         *,*::before,*::after{box-sizing:border-box}
@@ -58,7 +60,7 @@
 
         html{scrollbar-gutter:stable}
         body{
-            background:#0a0a0a;
+            background:#09090b;
             color:#f4f4f5;
             font-family:'Inter',sans-serif;
             -webkit-font-smoothing:antialiased;
@@ -76,9 +78,10 @@
         .skip-link{position:absolute;top:-100%;left:12px;z-index:9999;background:white;color:#0a0a0a;padding:10px 16px;border-radius:999px;font-weight:600;text-decoration:none;font-size:.9rem;transition:top .2s}
         .skip-link:focus{top:12px}
         /* noise + glow */
-        .noise{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:1;opacity:.42;background-image:url("data:image/svg+xml;utf8,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E")}
-        .glow-a{position:fixed;width:72vw;height:72vw;left:-14%;top:-32%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(139,92,246,0.09) 0%, transparent 64%);filter:blur(48px)}
-        .glow-b{position:fixed;width:60vw;height:60vw;right:-18%;bottom:-18%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(196,181,253,0.06) 0%, transparent 66%);filter:blur(56px)}
+        .noise{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;opacity:.42;background-image:url("data:image/svg+xml;utf8,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E")}
+        .glow-a{position:fixed;width:72vw;height:72vw;left:-14%;top:-32%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(139,92,246,0.09) 0%, transparent 64%);filter:blur(48px);transition:opacity .34s ease}
+        .glow-b{position:fixed;width:60vw;height:60vw;right:-18%;bottom:-18%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(196,181,253,0.06) 0%, transparent 66%);filter:blur(56px);transition:opacity .34s ease}
+        html[data-ambient-bg] .glow-a,html[data-ambient-bg] .glow-b{opacity:0}
         /* custom cursor */
         .custom-cursor{position:fixed;top:0;left:0;width:18px;height:18px;border-radius:50%;background:#c4b5fd;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);mix-blend-mode:difference;transition:width .22s,height .22s,background-color .22s,opacity .22s,border-color .22s;opacity:0}
         .custom-cursor.active{width:54px;height:54px;background:transparent;border:1px solid #c4b5fd}
@@ -96,7 +99,7 @@
         .hamburger[aria-expanded="true"] span:nth-child(2){opacity:0}
         .hamburger[aria-expanded="true"] span:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
         /* mobile menu */
-        .mobile-menu{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:rgba(10,10,10,0.78);backdrop-filter:blur(18px) saturate(1.1);-webkit-backdrop-filter:blur(18px) saturate(1.1);opacity:0;pointer-events:none;transition:opacity .36s ease}
+        .mobile-menu{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;overflow-y:auto;background:rgba(10,10,10,0.78);backdrop-filter:blur(18px) saturate(1.1);-webkit-backdrop-filter:blur(18px) saturate(1.1);opacity:0;pointer-events:none;transition:opacity .36s ease}
         .mobile-menu.is-open{opacity:1;pointer-events:auto}
         .mobile-menu-panel{flex:1;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) 20px 28px;max-width:520px;width:100%;margin:0 auto}
         .mm-link{opacity:0;transform:translateY(14px);transition:opacity .5s cubic-bezier(.16,1,.3,1),transform .5s cubic-bezier(.16,1,.3,1);transition-delay:calc(var(--i)*70ms + 60ms)}
@@ -250,6 +253,7 @@
     <div class="noise" aria-hidden="true"></div>
     <div class="glow-a" aria-hidden="true"></div>
     <div class="glow-b" aria-hidden="true"></div>
+    <canvas id="ambient-bg-canvas" aria-hidden="true"></canvas>
     <div class="custom-cursor" aria-hidden="true"></div>
     <div class="fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-[14px] pointer-events-none">
         <nav id="nav-pill" class="pointer-events-auto flex w-full max-w-[1120px] items-center justify-between gap-3 rounded-full border border-white/10 bg-[#121214]/80 px-3 py-[9px] shadow-[0_8px_32px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.04)] backdrop-blur-[14px] md:px-5 md:py-3">
@@ -259,11 +263,12 @@
             </a>
             <div class="hidden items-center gap-1 rounded-full bg-white/[0.03] p-1 ring-1 ring-white/5 md:flex">
                 <a href="index.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight">Materials</a>
-                <a href="notice.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight" aria-current="page">Notice</a>
+                <a href="notice.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight">Notice</a>
                 <a href="discussion.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight">Discussion</a>
                 <a href="admin.html" class="nav-link hidden rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight lg:inline-flex">Admin</a>
             </div>
             <div class="flex items-center gap-2">
+                <div id="bg-switcher-mount" class="relative shrink-0"></div>
                 <button id="notifications-link" class="icon-btn relative hidden md:grid" aria-label="Notifications">
                     <i data-lucide="bell" class="h-[16px] w-[16px]"></i>
                     <span id="notif-badge" class="absolute -right-0.5 -top-0.5 hidden h-[8px] w-[8px] rounded-full bg-[#ef4444] shadow-[0_0_0_3px_#121214]"></span>
@@ -309,6 +314,7 @@
                     <span class="flex items-center gap-2 font-mono text-xs tracking-[0.18em] text-zinc-500"><span id="menu-notif-dot" class="hidden h-2 w-2 rounded-full bg-[#ef4444]"></span> NOTIFICATIONS</span>
                 </button>
             </nav>
+            <div id="mobile-bg-switcher-mount" class="mm-link" style="--i:5"></div>
             <div class="mt-auto pt-8">
                 <div id="menu-user-section" class="mb-4"></div>
                 <a href="#" id="menu-login" class="btn-white w-full justify-center">Sign in with Google</a>
@@ -354,7 +360,12 @@ function refreshIcons(){ if(window.lucide) try{ lucide.createIcons(); }catch(e){
 const cursor=document.querySelector(".custom-cursor");
 if(cursor && matchMedia("(pointer:fine)").matches){
     document.documentElement.classList.add("custom-cursor-active"); cursor.style.opacity="1";
-    document.addEventListener("mousemove",e=> gsap.to(cursor,{x:e.clientX,y:e.clientY,duration:.1,ease:"power2.out"}));
+    const moveCursorX = window.gsap && gsap.quickTo ? gsap.quickTo(cursor, "x", {duration:.1, ease:"power2.out"}) : null;
+    const moveCursorY = window.gsap && gsap.quickTo ? gsap.quickTo(cursor, "y", {duration:.1, ease:"power2.out"}) : null;
+    document.addEventListener("mousemove",e=>{
+        if(moveCursorX && moveCursorY){ moveCursorX(e.clientX); moveCursorY(e.clientY); }
+        else { cursor.style.transform=`translate3d(${e.clientX}px,${e.clientY}px,0) translate(-50%,-50%)`; }
+    },{passive:true});
     document.addEventListener("mouseover",e=>{ if(e.target.closest("a,button")) cursor.classList.add("active"); });
     document.addEventListener("mouseout",e=>{ if(e.target.closest("a,button")) cursor.classList.remove("active"); });
 }
@@ -368,19 +379,20 @@ let lenis=null;
             document.body.style.overflow = '';
         }catch(e){ console.warn('Lenis init failed, using native scroll', e); document.documentElement.classList.remove('lenis','lenis-smooth'); }
 const hamburger=document.getElementById("hamburger"), mobileMenu=document.getElementById("mobile-menu"), menuClose=document.getElementById("menu-close");
-function openMenu(){ mobileMenu.classList.add("is-open"); hamburger.setAttribute("aria-expanded","true"); document.body.style.overflow="hidden"; refreshIcons(); }
-window.closeMobileMenu=function(){ mobileMenu.classList.remove("is-open"); hamburger.setAttribute("aria-expanded","false"); document.body.style.overflow=""; try{ lenis && lenis.start(); }catch(e){}; try{ lenis && lenis.start(); }catch(e){};};
+function openMenu(){ mobileMenu.classList.add("is-open"); mobileMenu.setAttribute("aria-hidden","false"); hamburger.setAttribute("aria-expanded","true"); document.body.style.overflow="hidden"; refreshIcons(); }
+window.closeMobileMenu=function(){ mobileMenu.classList.remove("is-open"); mobileMenu.setAttribute("aria-hidden","true"); hamburger.setAttribute("aria-expanded","false"); document.body.style.overflow=""; try{ lenis && lenis.start(); }catch(e){}; };
 hamburger?.addEventListener("click",()=> mobileMenu.classList.contains("is-open")?window.closeMobileMenu():openMenu());
 menuClose?.addEventListener("click",window.closeMobileMenu);
 mobileMenu?.addEventListener("click",e=>{ if(e.target===mobileMenu) window.closeMobileMenu(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape" && mobileMenu.classList.contains("is-open")) window.closeMobileMenu(); });
 document.getElementById("menu-notif-link")?.addEventListener("click",e=>{ e.preventDefault(); window.closeMobileMenu(); document.getElementById("notification-panel").classList.add("active"); document.getElementById("notif-backdrop").classList.add("active"); });
-document.getElementById("menu-login")?.addEventListener("click",e=>{ e.preventDefault(); window.closeMobileMenu(); });
+document.getElementById("menu-login")?.addEventListener("click",e=>{ e.preventDefault(); window.closeMobileMenu(); window.location.href="index.html"; });
 const navPill=document.getElementById("nav-pill");
 window.addEventListener("scroll",()=>{ if(window.scrollY>10) navPill?.classList.add("shadow-[0_12px_40px_rgba(0,0,0,0.45)]"); },{passive:true});
 refreshIcons();
 </script>
 
-    <footer class="relative z-10 overflow-hidden border-t border-white/10 bg-[#0a0a0a]">
+    <footer class="relative z-10 overflow-hidden border-t border-white/10 bg-[#09090b]/72 backdrop-blur-[14px]">
         <div class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center overflow-hidden select-none">
             <span class="translate-y-[28%] font-display text-[20vw] font-[800] leading-none tracking-[-0.06em] text-white/[0.035] md:text-[17vw]">NEXUS</span>
         </div>
@@ -411,38 +423,25 @@ refreshIcons();
 
 
     <script>
-    // Force scrollable after load - fix for Lenis lock
+    // Ensure scrollability after load without forcing a visible scroll jump
     window.addEventListener('load', () => {
         document.documentElement.style.overflow = 'auto';
         document.body.style.overflow = 'auto';
         document.documentElement.style.height = 'auto';
         document.body.style.height = 'auto';
-        // If Lenis is active, ensure it doesn't lock
         if(document.documentElement.classList.contains('lenis')){
             document.documentElement.style.overflow = '';
             document.body.style.overflow = '';
         }
-        // Emergency: if page is not scrollable after 1s, disable Lenis
         setTimeout(() => {
-            if(window.scrollY === 0 && document.documentElement.scrollHeight <= window.innerHeight + 10){
-                // Not scrollable - maybe Lenis locked?
+            const menuOpen = document.getElementById('mobile-menu')?.classList.contains('is-open');
+            if(!menuOpen && getComputedStyle(document.body).overflowY === 'hidden' && document.documentElement.scrollHeight > window.innerHeight){
+                console.warn('Scroll locked, resetting overflow');
+                document.documentElement.classList.remove('lenis','lenis-smooth');
+                document.body.style.overflow = 'auto';
+                document.documentElement.style.overflow = 'auto';
+                if(window.lenis) try{ window.lenis.destroy(); }catch(e){}
             }
-            // Test scroll - if document is stuck, remove Lenis
-            const testScroll = () => {
-                const before = window.scrollY;
-                window.scrollBy(0, 1);
-                const after = window.scrollY;
-                if(before === after && document.documentElement.scrollHeight > window.innerHeight){
-                    console.warn('Scroll locked, disabling Lenis');
-                    document.documentElement.classList.remove('lenis','lenis-smooth');
-                    document.body.style.overflow = 'auto';
-                    document.documentElement.style.overflow = 'auto';
-                    if(window.lenis) try{ window.lenis.destroy(); }catch(e){}
-                }
-                window.scrollTo(0,0);
-            };
-            // Only test if user hasn't scrolled yet
-            if(window.scrollY === 0) setTimeout(testScroll, 500);
         }, 1200);
     });
     </script>

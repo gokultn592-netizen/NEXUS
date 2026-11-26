@@ -1,14 +1,17 @@
-const CACHE_NAME = 'nexus-shell-v92';
+const CACHE_NAME = 'nexus-shell-v95';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/notice.html',
   '/discussion.html',
   '/admin.html',
+  '/404.html',
   '/manifest.json',
   '/pwa-helper.js',
   '/hf-hub.bundle.js',
   '/particle-sphere.js',
+  '/ambient-background.js',
+  '/background-switcher.js',
   '/icon-192.png',
   '/icon-512.png',
   '/favicon.ico'

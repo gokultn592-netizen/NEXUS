@@ -22,18 +22,20 @@ const pwaHelper = {
         
         // 3. Service Worker Auto-Update & Zero-Friction Lifecycle Engine
         if ('serviceWorker' in navigator) {
-            // Purge any stale truncated single-file entries from previous cache version
-            caches.open('nexus-files-cache').then(cache => {
-                const stalePaths = ['/DB_CAT_2.pdf', '/COA_CAT_2.pdf', '/DAA_notes_C2.pdf', '/Linear_algebra_CAT_2.pdf', '/OS_CAT_2.pdf', '/OS_C3.pdf', '/DAA_C3.pdf'];
-                cache.keys().then(keys => {
-                    keys.forEach(req => {
-                        if (stalePaths.some(p => req.url.endsWith(p))) {
-                            console.log('[PWA Cache] Purging obsolete single file:', req.url);
-                            cache.delete(req);
-                        }
+            // Defer stale cache purge so startup bandwidth & IDB remain uncontested
+            setTimeout(() => {
+                caches.open('nexus-files-cache').then(cache => {
+                    const stalePaths = ['/DB_CAT_2.pdf', '/COA_CAT_2.pdf', '/DAA_notes_C2.pdf', '/Linear_algebra_CAT_2.pdf', '/OS_CAT_2.pdf', '/OS_C3.pdf', '/DAA_C3.pdf'];
+                    cache.keys().then(keys => {
+                        keys.forEach(req => {
+                            if (stalePaths.some(p => req.url.endsWith(p))) {
+                                console.log('[PWA Cache] Purging obsolete single file:', req.url);
+                                cache.delete(req);
+                            }
+                        });
                     });
-                });
-            }).catch(() => {});
+                }).catch(() => {});
+            }, 4000);
             let refreshing = false;
             const hadPreviousController = !!navigator.serviceWorker.controller;
 
@@ -206,8 +208,13 @@ const pwaHelper = {
     // Runs with a 2.5s delay so initial page render and notices load with 100% bandwidth
     async checkAndSyncFiles(materials) {
         if (!navigator.onLine || !this.db || !materials || !materials.length) return;
-        
-        setTimeout(async () => {
+        if (this._syncTimer) {
+            clearTimeout(this._syncTimer);
+        }
+        this._syncTimer = setTimeout(async () => {
+            this._syncTimer = null;
+            if (this._isSyncing) return;
+            this._isSyncing = true;
             try {
                 // Select top 3 most recently created or updated materials
                 const targetMaterials = materials.slice(0, 3);
@@ -242,7 +249,7 @@ const pwaHelper = {
 
                     // Silently download complete assembled PDF in background
                     try {
-                        const pdfBlob = await this.fetchFileBlob(fileUrl);
+                        const pdfBlob = await this.fetchFileBlob(fileUrl, file.githubAssetId);
                         if (pdfBlob) {
                             await cache.put(cleanUrl, new Response(pdfBlob, { headers: { 'Content-Type': pdfBlob.type } }));
                             await this.saveCachedRecord(id, cleanUrl, version);
@@ -254,6 +261,8 @@ const pwaHelper = {
                 }
             } catch (err) {
                 console.warn('[PWA Sync] Background pre-cache notice:', err);
+            } finally {
+                this._isSyncing = false;
             }
         }, 2500);
     },

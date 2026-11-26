@@ -83,7 +83,8 @@ module.exports = async function handler(req, res) {
 
         // Validate that base file has an allowed study material extension or part format
         const baseName = getCleanBaseFileName(safeFileName);
-        const ext = baseName.split('.').pop().toLowerCase();
+        const parts = baseName.split('.');
+        const ext = parts.length >= 2 ? parts.pop().toLowerCase() : '';
         if (!ALLOWED_EXTENSIONS.has(ext)) {
             return res.status(400).json({ error: 'File type not permitted for deletion' });
         }

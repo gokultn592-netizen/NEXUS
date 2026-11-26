@@ -14,9 +14,12 @@
     <meta name="apple-mobile-web-app-title" content="NEXUS">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230a0a0a'/><rect x='10' y='10' width='44' height='44' rx='10' fill='none' stroke='white' stroke-opacity='0.08'/><text x='32' y='40' font-family='Syne,sans-serif' font-size='22' font-weight='800' fill='white' text-anchor='middle' letter-spacing='-0.04em'>NX</text></svg>">
-    <!-- Fonts -->
+    <!-- Fonts & Preconnects -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+    <link rel="dns-prefetch" href="https://cdn.tailwindcss.com">
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Syne:wght@500;600;700;800&display=swap" rel="stylesheet">
     <!-- Tailwind -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -50,8 +53,10 @@
     <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
-    <script src="hf-hub.bundle.js?v=92"></script>
-    <script src="pwa-helper.js?v=92"></script>
+    <script src="hf-hub.bundle.js?v=92" defer></script>
+    <script src="pwa-helper.js?v=95"></script>
+    <script src="ambient-background.js?v=95" defer></script>
+    <script src="background-switcher.js?v=95" defer></script>
 
     <style>
         *,*::before,*::after{box-sizing:border-box}
@@ -66,7 +71,7 @@
 
         html{scrollbar-gutter:stable}
         body{
-            background:#0a0a0a;
+            background:#09090b;
             color:#f4f4f5;
             font-family:'Inter',sans-serif;
             -webkit-font-smoothing:antialiased;
@@ -84,9 +89,10 @@
         .skip-link{position:absolute;top:-100%;left:12px;z-index:9999;background:white;color:#0a0a0a;padding:10px 16px;border-radius:999px;font-weight:600;text-decoration:none;font-size:.9rem;transition:top .2s}
         .skip-link:focus{top:12px}
         /* noise + glow */
-        .noise{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:1;opacity:.42;background-image:url("data:image/svg+xml;utf8,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E")}
-        .glow-a{position:fixed;width:72vw;height:72vw;left:-14%;top:-32%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(139,92,246,0.09) 0%, transparent 64%);filter:blur(48px)}
-        .glow-b{position:fixed;width:60vw;height:60vw;right:-18%;bottom:-18%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(196,181,253,0.06) 0%, transparent 66%);filter:blur(56px)}
+        .noise{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;opacity:.42;background-image:url("data:image/svg+xml;utf8,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E")}
+        .glow-a{position:fixed;width:72vw;height:72vw;left:-14%;top:-32%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(139,92,246,0.09) 0%, transparent 64%);filter:blur(48px);transition:opacity .34s ease}
+        .glow-b{position:fixed;width:60vw;height:60vw;right:-18%;bottom:-18%;pointer-events:none;z-index:0;background:radial-gradient(circle, rgba(196,181,253,0.06) 0%, transparent 66%);filter:blur(56px);transition:opacity .34s ease}
+        html[data-ambient-bg] .glow-a,html[data-ambient-bg] .glow-b{opacity:0}
         /* custom cursor */
         .custom-cursor{position:fixed;top:0;left:0;width:18px;height:18px;border-radius:50%;background:#c4b5fd;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);mix-blend-mode:difference;transition:width .22s,height .22s,background-color .22s,opacity .22s,border-color .22s;opacity:0}
         .custom-cursor.active{width:54px;height:54px;background:transparent;border:1px solid #c4b5fd}
@@ -104,7 +110,7 @@
         .hamburger[aria-expanded="true"] span:nth-child(2){opacity:0}
         .hamburger[aria-expanded="true"] span:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
         /* mobile menu */
-        .mobile-menu{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:rgba(10,10,10,0.78);backdrop-filter:blur(18px) saturate(1.1);-webkit-backdrop-filter:blur(18px) saturate(1.1);opacity:0;pointer-events:none;transition:opacity .36s ease}
+        .mobile-menu{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;overflow-y:auto;background:rgba(10,10,10,0.78);backdrop-filter:blur(18px) saturate(1.1);-webkit-backdrop-filter:blur(18px) saturate(1.1);opacity:0;pointer-events:none;transition:opacity .36s ease}
         .mobile-menu.is-open{opacity:1;pointer-events:auto}
         .mobile-menu-panel{flex:1;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) 20px 28px;max-width:520px;width:100%;margin:0 auto}
         .mm-link{opacity:0;transform:translateY(14px);transition:opacity .5s cubic-bezier(.16,1,.3,1),transform .5s cubic-bezier(.16,1,.3,1);transition-delay:calc(var(--i)*70ms + 60ms)}
@@ -223,7 +229,7 @@
         /* modals */
         .modal-overlay{position:fixed;inset:0;width:100vw;height:100vh;background:rgba(0,0,0,0.64);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);z-index:80;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .28s ease;padding:16px}
         .modal-overlay.active{opacity:1;pointer-events:auto}
-        .modal-card{width:100%;max-width:480px;max-height:92vh;overflow:auto;background:#121214;border:1px solid rgba(255,255,255,0.09);border-radius:24px;padding:28px;transform:translateY(14px) scale(.98);transition:transform .36s cubic-bezier(.16,1,.3,1);box-shadow:0 24px 48px rgba(0,0,0,0.55),0 0 0 1px rgba(255,255,255,0.04)}
+        .modal-card{width:100%;max-width:480px;max-height:92vh;overflow:auto;background:rgba(16,16,20,0.84);backdrop-filter:blur(20px) saturate(1.15);-webkit-backdrop-filter:blur(20px) saturate(1.15);border:1px solid rgba(255,255,255,0.09);border-radius:24px;padding:28px;transform:translateY(14px) scale(.98);transition:transform .36s cubic-bezier(.16,1,.3,1);box-shadow:0 24px 48px rgba(0,0,0,0.55),0 0 0 1px rgba(255,255,255,0.04)}
         .modal-overlay.active .modal-card{transform:none}
         .field{width:100%;height:46px;padding:0 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);border-radius:12px;color:white;font-size:.94rem;outline:none;transition:border-color .18s,background .18s,box-shadow .18s}
         .field::placeholder{color:#52525b}
@@ -390,24 +396,29 @@
             const preloader = document.getElementById('pwa-preloader');
             const bar = document.getElementById('preloader-bar');
             if (!preloader) return;
-            let progress = 15;
+            let hidden = false;
+            let progress = 25;
             const interval = setInterval(() => {
-                progress += Math.floor(Math.random() * 25) + 15;
-                if (bar) bar.style.width = Math.min(progress, 90) + '%';
-                if (progress >= 90) clearInterval(interval);
-            }, 50);
+                progress += Math.floor(Math.random() * 25) + 18;
+                if (bar) bar.style.width = Math.min(progress, 92) + '%';
+                if (progress >= 92) clearInterval(interval);
+            }, 35);
             function hidePreloader() {
+                if (hidden) return;
+                hidden = true;
+                clearInterval(interval);
                 if (bar) bar.style.width = '100%';
                 setTimeout(() => {
                     preloader.classList.add('fade-out');
-                    setTimeout(() => { preloader.remove(); }, 480);
-                }, 180);
+                    setTimeout(() => { preloader.remove(); }, 460);
+                }, 60);
             }
-            if (document.readyState === 'complete') {
+            if (document.readyState !== 'loading') {
                 hidePreloader();
             } else {
-                window.addEventListener('load', hidePreloader);
-                setTimeout(hidePreloader, 1600);
+                document.addEventListener('DOMContentLoaded', hidePreloader, { once: true });
+                window.addEventListener('load', hidePreloader, { once: true });
+                setTimeout(hidePreloader, 550);
             }
         })();
     </script>
@@ -415,6 +426,7 @@
     <div class="noise" aria-hidden="true"></div>
     <div class="glow-a" aria-hidden="true"></div>
     <div class="glow-b" aria-hidden="true"></div>
+    <canvas id="ambient-bg-canvas" aria-hidden="true"></canvas>
     <div class="custom-cursor" aria-hidden="true"></div>
     <div class="fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-[14px] pointer-events-none">
         <nav id="nav-pill" class="pointer-events-auto flex w-full max-w-[1120px] items-center justify-between gap-3 rounded-full border border-white/10 bg-[#121214]/80 px-3 py-[9px] shadow-[0_8px_32px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.04)] backdrop-blur-[14px] md:px-5 md:py-3">
@@ -424,11 +436,12 @@
             </a>
             <div class="hidden items-center gap-1 rounded-full bg-white/[0.03] p-1 ring-1 ring-white/5 md:flex">
                 <a href="index.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight">Materials</a>
-                <a href="notice.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight" aria-current="page">Notice</a>
+                <a href="notice.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight">Notice</a>
                 <a href="discussion.html" class="nav-link rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight">Discussion</a>
-                <a href="admin.html" class="nav-link hidden rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight lg:inline-flex">Admin</a>
+                <a href="admin.html" class="nav-link hidden rounded-full px-4 py-1.5 text-[13.5px] font-medium tracking-tight lg:inline-flex" aria-current="page">Admin</a>
             </div>
             <div class="flex items-center gap-2">
+                <div id="bg-switcher-mount" class="relative shrink-0"></div>
                 <button id="notifications-link" class="icon-btn relative hidden md:grid" aria-label="Notifications">
                     <i data-lucide="bell" class="h-[16px] w-[16px]"></i>
                     <span id="notif-badge" class="absolute -right-0.5 -top-0.5 hidden h-[8px] w-[8px] rounded-full bg-[#ef4444] shadow-[0_0_0_3px_#121214]"></span>
@@ -474,6 +487,7 @@
                     <span class="flex items-center gap-2 font-mono text-xs tracking-[0.18em] text-zinc-500"><span id="menu-notif-dot" class="hidden h-2 w-2 rounded-full bg-[#ef4444]"></span> NOTIFICATIONS</span>
                 </button>
             </nav>
+            <div id="mobile-bg-switcher-mount" class="mm-link" style="--i:5"></div>
             <div class="mt-auto pt-8">
                 <div id="menu-user-section" class="mb-4"></div>
                 <a href="#" id="menu-login" class="btn-white w-full justify-center">Sign in with Google</a>
@@ -516,7 +530,7 @@
         </div>
     </section>
     <section class="relative z-10 mx-auto max-w-[1120px] px-5 pb-10 md:px-6">
-        <div class="rounded-[24px] border border-white/10 bg-[#141416] p-4 md:p-6">
+        <div class="rounded-[24px] border border-white/10 bg-[#101014]/58 p-4 backdrop-blur-[16px] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] md:p-6">
             <div id="members" class="tab-panel active">
                 <div class="flex items-center justify-between gap-4">
                     <h2 class="font-display text-[18px] font-[700] tracking-[-0.02em]">Manage Members</h2>
@@ -649,28 +663,17 @@ const DEFAULT_FIREBASE_CONFIG = {
     appId: "1:516259533933:web:fc190f6c0f203e47785b64"
 };
 
-async function initializeAppFlow(){
-    let config = null;
+function initializeAppFlow(){
+    let cachedConfig = null;
     try {
         const cached = localStorage.getItem('nexus_firebase_config');
-        if (cached) config = JSON.parse(cached);
+        if (cached) {
+            const parsed = JSON.parse(cached);
+            if (parsed && parsed.apiKey) cachedConfig = parsed;
+        }
     } catch(e) {}
 
-    if (!config) {
-        try {
-            const res = await fetch('https://nexus-omega-jet.vercel.app/api/firebase-config');
-            if (res.ok) {
-                config = await res.json();
-                try { localStorage.setItem('nexus_firebase_config', JSON.stringify(config)); } catch(e) {}
-            }
-        } catch(err) {
-            console.warn('[PWA Offline] Using fallback Firebase configuration...');
-        }
-    }
-
-    if (!config) {
-        config = DEFAULT_FIREBASE_CONFIG;
-    }
+    const config = cachedConfig || DEFAULT_FIREBASE_CONFIG;
 
     try {
         firebase.initializeApp(config);
@@ -686,6 +689,17 @@ async function initializeAppFlow(){
         });
 
         initAuthListener(); initNotifications();
+
+        if (!cachedConfig) {
+            fetch('https://nexus-omega-jet.vercel.app/api/firebase-config')
+                .then(res => res.ok ? res.json() : null)
+                .then(fresh => {
+                    if (fresh && fresh.apiKey) {
+                        try { localStorage.setItem('nexus_firebase_config', JSON.stringify(fresh)); } catch(e) {}
+                    }
+                })
+                .catch(() => {});
+        }
     } catch(err) {
         console.error('Init error', err);
     }
@@ -694,7 +708,12 @@ initializeAppFlow();
 const cursor=document.querySelector(".custom-cursor");
 if(cursor && matchMedia("(pointer:fine)").matches){
     document.documentElement.classList.add("custom-cursor-active"); cursor.style.opacity="1";
-    document.addEventListener("mousemove",e=> gsap.to(cursor,{x:e.clientX,y:e.clientY,duration:.1,ease:"power2.out"}));
+    const moveCursorX = window.gsap && gsap.quickTo ? gsap.quickTo(cursor, "x", {duration:.1, ease:"power2.out"}) : null;
+    const moveCursorY = window.gsap && gsap.quickTo ? gsap.quickTo(cursor, "y", {duration:.1, ease:"power2.out"}) : null;
+    document.addEventListener("mousemove",e=>{
+        if(moveCursorX && moveCursorY){ moveCursorX(e.clientX); moveCursorY(e.clientY); }
+        else { cursor.style.transform=`translate3d(${e.clientX}px,${e.clientY}px,0) translate(-50%,-50%)`; }
+    },{passive:true});
     document.addEventListener("mouseover",e=>{ if(e.target.closest("a,button")) cursor.classList.add("active"); });
     document.addEventListener("mouseout",e=>{ if(e.target.closest("a,button")) cursor.classList.remove("active"); });
 }
@@ -710,11 +729,12 @@ let lenis=null;
 const navPill=document.getElementById("nav-pill");
 window.addEventListener("scroll",()=>{ if(window.scrollY>10) navPill?.classList.add("shadow-[0_12px_40px_rgba(0,0,0,0.45)]"); },{passive:true});
 const hamburger=document.getElementById("hamburger"), mobileMenu=document.getElementById("mobile-menu"), menuClose=document.getElementById("menu-close");
-function openMenu(){ mobileMenu.classList.add("is-open"); hamburger.setAttribute("aria-expanded","true"); document.body.style.overflow="hidden"; refreshIcons(); }
-window.closeMobileMenu=function(){ mobileMenu.classList.remove("is-open"); hamburger.setAttribute("aria-expanded","false"); document.body.style.overflow=""; try{ lenis && lenis.start(); }catch(e){}; try{ lenis && lenis.start(); }catch(e){};};
+function openMenu(){ mobileMenu.classList.add("is-open"); mobileMenu.setAttribute("aria-hidden","false"); hamburger.setAttribute("aria-expanded","true"); document.body.style.overflow="hidden"; refreshIcons(); }
+window.closeMobileMenu=function(){ mobileMenu.classList.remove("is-open"); mobileMenu.setAttribute("aria-hidden","true"); hamburger.setAttribute("aria-expanded","false"); document.body.style.overflow=""; try{ lenis && lenis.start(); }catch(e){}; };
 hamburger?.addEventListener("click",()=> mobileMenu.classList.contains("is-open")?window.closeMobileMenu():openMenu());
 menuClose?.addEventListener("click",window.closeMobileMenu);
 mobileMenu?.addEventListener("click",e=>{ if(e.target===mobileMenu) window.closeMobileMenu(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape" && mobileMenu.classList.contains("is-open")) window.closeMobileMenu(); });
 document.getElementById("menu-notif-link")?.addEventListener("click",e=>{ e.preventDefault(); window.closeMobileMenu(); document.getElementById("notification-panel").classList.add("active"); document.getElementById("notif-backdrop").classList.add("active"); });
 document.getElementById("menu-login")?.addEventListener("click",e=>{ e.preventDefault(); window.closeMobileMenu(); });
 document.querySelectorAll(".tab-btn").forEach(btn=>{
@@ -751,13 +771,15 @@ function initAuthListener(){
         } else { window.location.href="index.html"; }
     });
 }
+function safePhotoUrl(url){ if(!url || typeof url !== 'string') return "https://via.placeholder.com/32"; const u = url.trim(); if(/^https?:\/\//i.test(u) || /^data:image\//i.test(u)) return escapeAttr(u); return "https://via.placeholder.com/32"; }
 function renderUser(user, role){
     const ll=document.getElementById("login-link"), us=document.getElementById("user-section");
     if(ll){ ll.classList.add("hidden"); ll.style.display="none"; }
     if(us){
         us.classList.remove("hidden"); us.classList.add("flex");
         const name=user.displayName||user.email;
-        us.innerHTML=`<div class="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3"><img src="${user.photoURL||'https://via.placeholder.com/32'}" alt="" class="h-7 w-7 rounded-full"><span class="hidden flex-col items-start leading-none md:flex"><span class="text-[12.5px] font-[600]">${name}</span><span class="font-mono text-[10px] tracking-[0.12em] text-violet">${role}</span></span></div>`;
+        const photo=safePhotoUrl(user.photoURL);
+        us.innerHTML=`<div class="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3"><img src="${photo}" alt="" class="h-7 w-7 rounded-full object-cover"><span class="hidden flex-col items-start leading-none md:flex"><span class="text-[12.5px] font-[600]">${escapeHtml(name)}</span><span class="font-mono text-[10px] tracking-[0.12em] text-violet">${escapeHtml(role)}</span></span></div>`;
         refreshIcons();
     }
 }
@@ -765,13 +787,15 @@ function loadMembers(){
     if(!db) return;
     db.collection("users").onSnapshot(snap=>{
         const tbody=document.getElementById("members-tbody"); tbody.innerHTML="";
+        const frag=document.createDocumentFragment();
         snap.forEach(doc=>{
             const u=doc.data();
             const tr=document.createElement("tr");
             tr.className="hover:bg-white/[0.02] transition-colors";
             tr.innerHTML=`<td class="px-4 py-3"><input type="text" value="${escapeAttr(u.name||'N/A')}" onblur="adminUpdateUserName('${escapeAttr(doc.id)}', this.value)" class="w-full bg-transparent text-sm font-[500] text-white outline-none"></td><td class="px-4 py-3 text-xs text-zinc-400">${escapeHtml(u.email||'')}</td><td class="px-4 py-3"><select onchange="updateRole('${escapeAttr(doc.id)}', this.value)" class="rounded-full border border-white/10 bg-[#141416] px-3 py-1 text-xs text-white"><option value="pending" ${u.role==='pending'?'selected':''}>Pending</option><option value="friend" ${u.role==='friend'?'selected':''}>Friend</option><option value="admin" ${u.role==='admin'?'selected':''}>Admin</option></select></td><td class="px-4 py-3"><button onclick="deleteMember('${escapeAttr(doc.id)}')" class="rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/20">Delete</button></td>`;
-            tbody.appendChild(tr);
+            frag.appendChild(tr);
         });
+        tbody.appendChild(frag);
         refreshIcons();
     });
 }
@@ -794,14 +818,16 @@ function loadSubjects(){
         const upd=document.getElementById("update-subject"), up=document.getElementById("upload-subject");
         tbody.innerHTML=""; if(upd) upd.innerHTML='<option value="" disabled selected>Select Subject</option>'; if(up) up.innerHTML='<option value="" disabled selected>Select Subject</option>'; allSubjects=[];
         if(snap.empty){ ["Mathematics","Physics","Chemistry","Biology"].forEach(s=> db.collection("subjects").add({name:s})); return; }
+        const frag=document.createDocumentFragment();
         snap.forEach(doc=>{
             const sub=doc.data().name; allSubjects.push(sub);
             const tr=document.createElement("tr"); tr.className="hover:bg-white/[0.02]";
             tr.innerHTML=`<td class="px-4 py-3"><input type="text" value="${escapeAttr(sub)}" onblur="renameSubject('${escapeAttr(doc.id)}', this.value)" class="w-full bg-transparent text-sm text-white outline-none"></td><td class="px-4 py-3"><button onclick="deleteSubject('${escapeAttr(doc.id)}')" class="rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300">Delete</button></td>`;
-            tbody.appendChild(tr);
+            frag.appendChild(tr);
             if(upd){ const o=document.createElement("option"); o.value=sub; o.textContent=sub; upd.appendChild(o); }
             if(up){ const o=document.createElement("option"); o.value=sub; o.textContent=sub; up.appendChild(o); }
         });
+        tbody.appendChild(frag);
         refreshIcons();
     });
 }
@@ -813,13 +839,15 @@ function loadFiles(){
     db.collection("materials").orderBy("createdAt","desc").onSnapshot(snap=>{
         const tbody=document.getElementById("files-tbody"); tbody.innerHTML="";
         window.adminMaterialsMap = {};
+        const frag=document.createDocumentFragment();
         snap.forEach(doc=>{
             const f=doc.data();
             window.adminMaterialsMap[doc.id] = f;
             const tr=document.createElement("tr"); tr.className="hover:bg-white/[0.02]";
             tr.innerHTML=`<td class="px-4 py-3 text-sm font-medium text-white">${escapeHtml(f.title||'Untitled')}</td><td class="px-4 py-3"><span class="rounded-full border border-violet/20 bg-violet/10 px-2.5 py-1 font-mono text-[11px] text-violet">${escapeHtml(f.subject||'General')}</span></td><td class="px-4 py-3 text-xs text-zinc-400">${escapeHtml(f.uploaderName||'Unknown')}</td><td class="px-4 py-3 flex gap-2"><button onclick="adminViewMaterial('${escapeAttr(doc.id)}', this)" class="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-semibold text-white hover:bg-white/10">View</button><button onclick="openUpdateModal('${escapeAttr(doc.id)}')" class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-black hover:bg-zinc-200">Update</button><button onclick="deleteFile('${escapeAttr(doc.id)}')" class="rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/20">Delete</button></td>`;
-            tbody.appendChild(tr);
+            frag.appendChild(tr);
         });
+        tbody.appendChild(frag);
         refreshIcons();
     });
 }
@@ -1008,6 +1036,12 @@ document.getElementById("update-form")?.addEventListener("submit", async e=>{
 const uploadModal=document.getElementById("upload-modal");
 window.openUploadModal=function(){ document.getElementById("upload-form").reset(); uploadModal.classList.add("active"); refreshIcons(); };
 uploadModal?.addEventListener("click",e=>{ if(e.target===uploadModal) uploadModal.classList.remove("active"); });
+document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){
+        if(updateModal?.classList.contains("active")) updateModal.classList.remove("active");
+        if(uploadModal?.classList.contains("active")) uploadModal.classList.remove("active");
+    }
+});
 document.getElementById("upload-form")?.addEventListener("submit", async e=>{
     e.preventDefault();
     const title=document.getElementById("upload-title").value, subject=document.getElementById("upload-subject").value, fileInput=document.getElementById("upload-file").files[0], prog=document.getElementById("upload-progress");
@@ -1034,24 +1068,32 @@ document.getElementById("upload-form")?.addEventListener("submit", async e=>{
         if (submitBtn) { submitBtn.disabled = false; submitBtn.style.opacity = '1'; }
     }
 });
+let notifUnsub = null, notifUiBound = false;
 function initNotifications(){
     if(!db) return;
     const badge=document.getElementById("notif-badge"), list=document.getElementById("notif-list"), panel=document.getElementById("notification-panel"), backdrop=document.getElementById("notif-backdrop"), trigger=document.getElementById("notifications-link"), closeBtn=document.getElementById("close-notifs"), menuDot=document.getElementById("menu-notif-dot");
     function openPanel(){ panel.classList.add("active"); backdrop.classList.add("active"); if(badge){badge.style.display="none"; badge.classList.add("hidden");} if(menuDot) menuDot.classList.add("hidden"); localStorage.setItem("nexus_last_notif_check", Date.now()); }
     function closePanel(){ panel.classList.remove("active"); backdrop.classList.remove("active"); }
-    trigger?.addEventListener("click",e=>{ e.preventDefault(); if(panel.classList.contains("active")) closePanel(); else openPanel(); });
-    closeBtn?.addEventListener("click",closePanel); backdrop?.addEventListener("click",closePanel);
-    document.addEventListener("keydown",e=>{ if(e.key==="Escape" && panel.classList.contains("active")) closePanel(); });
-    db.collection("notifications").orderBy("createdAt","desc").limit(15).onSnapshot(snap=>{
+    if(!notifUiBound){
+        notifUiBound = true;
+        trigger?.addEventListener("click",e=>{ e.preventDefault(); if(panel.classList.contains("active")) closePanel(); else openPanel(); });
+        closeBtn?.addEventListener("click",closePanel); backdrop?.addEventListener("click",closePanel);
+        document.addEventListener("keydown",e=>{ if(e.key==="Escape" && panel.classList.contains("active")) closePanel(); });
+    }
+    if(notifUnsub){ try{ notifUnsub(); }catch(e){} notifUnsub=null; }
+    notifUnsub = db.collection("notifications").orderBy("createdAt","desc").limit(15).onSnapshot(snap=>{
         if(snap.empty){ list.innerHTML='<p class="py-12 text-center font-mono text-sm text-zinc-500">No new notifications</p>'; if(badge) badge.classList.add("hidden"); if(menuDot) menuDot.classList.add("hidden"); return; }
         const lastChecked=parseInt(localStorage.getItem("nexus_last_notif_check")||0); let hasNew=false; list.innerHTML="";
+        const frag=document.createDocumentFragment();
         snap.forEach(doc=>{
-            const d=doc.data(); const at=d.createdAt? d.createdAt.toMillis():Date.now(); if(at>lastChecked) hasNew=true;
-            const time=d.createdAt? d.createdAt.toDate().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"Just now";
+            const d=doc.data();
+            const at=(d.createdAt && typeof d.createdAt.toMillis==='function')? d.createdAt.toMillis() : (d.createdAt && d.createdAt.seconds ? d.createdAt.seconds * 1000 : Date.now());
+            if(at>lastChecked) hasNew=true;
+            const time=(d.createdAt && typeof d.createdAt.toDate==='function')? d.createdAt.toDate().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}) : (d.createdAt && d.createdAt.seconds ? new Date(d.createdAt.seconds * 1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}) : "Just now");
             const item=document.createElement("div"); item.className="border-b border-white/10 py-4 last:border-0";
             item.innerHTML=`<div class="flex items-start justify-between gap-3"><b class="font-display text-[13px] font-[700]">${escapeHtml(d.title)}</b><button onclick="deleteNotification('${escapeAttr(doc.id)}')" class="grid h-8 w-8 place-items-center rounded-full text-zinc-500 hover:bg-white/10 hover:text-red-400"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button></div><p class="mt-1 text-[13px] leading-5 text-zinc-400">${escapeHtml(d.message)}</p><span class="mt-2 inline-block font-mono text-[11px] text-violet">${escapeHtml(time)}</span>`;
-            list.appendChild(item);
-        }); refreshIcons();
+            frag.appendChild(item);
+        }); list.appendChild(frag); refreshIcons();
         if(hasNew && !panel.classList.contains("active")){ if(badge){badge.style.display="block"; badge.classList.remove("hidden");} if(menuDot) menuDot.classList.remove("hidden"); } else { if(badge) badge.classList.add("hidden"); if(menuDot) menuDot.classList.add("hidden"); }
     });
 }
@@ -1059,7 +1101,7 @@ window.deleteNotification=async function(id){ if(confirm("Delete this notificati
 refreshIcons();
 </script>
 
-    <footer class="relative z-10 overflow-hidden border-t border-white/10 bg-[#0a0a0a]">
+    <footer class="relative z-10 overflow-hidden border-t border-white/10 bg-[#09090b]/72 backdrop-blur-[14px]">
         <div class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center overflow-hidden select-none">
             <span class="translate-y-[28%] font-display text-[20vw] font-[800] leading-none tracking-[-0.06em] text-white/[0.035] md:text-[17vw]">NEXUS</span>
         </div>
@@ -1090,38 +1132,25 @@ refreshIcons();
 
 
     <script>
-    // Force scrollable after load - fix for Lenis lock
+    // Ensure scrollability after load without forcing a visible scroll jump
     window.addEventListener('load', () => {
         document.documentElement.style.overflow = 'auto';
         document.body.style.overflow = 'auto';
         document.documentElement.style.height = 'auto';
         document.body.style.height = 'auto';
-        // If Lenis is active, ensure it doesn't lock
         if(document.documentElement.classList.contains('lenis')){
             document.documentElement.style.overflow = '';
             document.body.style.overflow = '';
         }
-        // Emergency: if page is not scrollable after 1s, disable Lenis
         setTimeout(() => {
-            if(window.scrollY === 0 && document.documentElement.scrollHeight <= window.innerHeight + 10){
-                // Not scrollable - maybe Lenis locked?
+            const menuOpen = document.getElementById('mobile-menu')?.classList.contains('is-open');
+            if(!menuOpen && getComputedStyle(document.body).overflowY === 'hidden' && document.documentElement.scrollHeight > window.innerHeight){
+                console.warn('Scroll locked, resetting overflow');
+                document.documentElement.classList.remove('lenis','lenis-smooth');
+                document.body.style.overflow = 'auto';
+                document.documentElement.style.overflow = 'auto';
+                if(window.lenis) try{ window.lenis.destroy(); }catch(e){}
             }
-            // Test scroll - if document is stuck, remove Lenis
-            const testScroll = () => {
-                const before = window.scrollY;
-                window.scrollBy(0, 1);
-                const after = window.scrollY;
-                if(before === after && document.documentElement.scrollHeight > window.innerHeight){
-                    console.warn('Scroll locked, disabling Lenis');
-                    document.documentElement.classList.remove('lenis','lenis-smooth');
-                    document.body.style.overflow = 'auto';
-                    document.documentElement.style.overflow = 'auto';
-                    if(window.lenis) try{ window.lenis.destroy(); }catch(e){}
-                }
-                window.scrollTo(0,0);
-            };
-            // Only test if user hasn't scrolled yet
-            if(window.scrollY === 0) setTimeout(testScroll, 500);
         }, 1200);
     });
     </script>

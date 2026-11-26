@@ -113,7 +113,15 @@ module.exports = async function handler(req, res) {
         if (contentLength) res.setHeader('Content-Length', contentLength);
 
         // Stream binary directly to client with CORS headers
+        if (!fileRes.body) {
+            return res.status(502).json({ error: 'Empty upstream response body' });
+        }
         const nodeStream = Readable.fromWeb(fileRes.body);
+        nodeStream.on('error', (streamErr) => {
+            console.error('Stream error in download-file proxy:', streamErr);
+            if (!res.headersSent) res.status(502).json({ error: 'Upstream stream error' });
+            else res.end();
+        });
         nodeStream.pipe(res);
     } catch (err) {
         console.error('Error in download-file streaming proxy:', err);
