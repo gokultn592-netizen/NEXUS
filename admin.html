@@ -941,60 +941,79 @@ function setUploadProgressUI(prog, percent) {
     }
 }
 
-async function uploadFileFast(fileInput, prog, oldFileName = '') {
+async function computeFileHash(file) {
+    try {
+        if (!window.crypto || !window.crypto.subtle) return null;
+        const buf = await file.arrayBuffer();
+        const hashBuf = await window.crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) {
+        return null;
+    }
+}
+
+async function uploadFileFast(fileInput, prog) {
     const cleanBase = fileInput.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const fileName = `${Date.now()}_${cleanBase}`;
 
     setUploadProgressUI(prog, 5);
 
-    // SECURITY: Direct browser upload (Option 1) removed — HF_TOKEN never exposed to client.
-    // All uploads go through server-side chunked proxy (Vercel) which keeps HF_TOKEN server-side.
-    // This is slightly slower but completely secure.
-
     // Multi-chunk upload via Vercel proxy (secure, server-side HF_TOKEN)
     const uploadId = Date.now() + '_' + Math.random().toString(36).slice(2,8);
     const totalChunks = Math.ceil(fileInput.size / CHUNK_SIZE_BYTES);
     let finalPublicUrl = null;
+    let uploadedAnyChunk = false;
 
-    for (let i = 0; i < totalChunks; i++) {
-        const chunkBlob = fileInput.slice(i * CHUNK_SIZE_BYTES, (i + 1) * CHUNK_SIZE_BYTES);
-        const base64 = await new Promise((res, rej) => {
-            const reader = new FileReader();
-            reader.onload = () => res(reader.result);
-            reader.onerror = rej;
-            reader.readAsDataURL(chunkBlob);
-        });
+    try {
+        for (let i = 0; i < totalChunks; i++) {
+            const chunkBlob = fileInput.slice(i * CHUNK_SIZE_BYTES, (i + 1) * CHUNK_SIZE_BYTES);
+            const base64 = await new Promise((res, rej) => {
+                const reader = new FileReader();
+                reader.onload = () => res(reader.result);
+                reader.onerror = rej;
+                reader.readAsDataURL(chunkBlob);
+            });
 
-        const prevBytes = i * CHUNK_SIZE_BYTES;
-        const currentChunkSize = chunkBlob.size;
+            const prevBytes = i * CHUNK_SIZE_BYTES;
+            const currentChunkSize = chunkBlob.size;
 
-        const payload = {
-            uploadId,
-            chunkIndex: i,
-            totalChunks,
-            fileName,
-            chunkData: base64,
-            oldFileName: i === 0 && oldFileName ? oldFileName : undefined
-        };
+            const payload = {
+                uploadId,
+                chunkIndex: i,
+                totalChunks,
+                fileName,
+                chunkData: base64
+            };
 
-        const data = await uploadChunkWithProgress(payload, (loaded, total) => {
-            const chunkRatio = Math.min(1, loaded / total);
-            const currentTotalBytes = prevBytes + (chunkRatio * currentChunkSize);
-            const percent = Math.min(99, Math.round((currentTotalBytes / fileInput.size) * 100));
-            setUploadProgressUI(prog, percent);
-        });
+            const data = await uploadChunkWithProgress(payload, (loaded, total) => {
+                const chunkRatio = Math.min(1, loaded / total);
+                const currentTotalBytes = prevBytes + (chunkRatio * currentChunkSize);
+                const percent = Math.min(99, Math.round((currentTotalBytes / fileInput.size) * 100));
+                setUploadProgressUI(prog, percent);
+            });
 
-        if (data && data.publicUrl) {
-            finalPublicUrl = data.publicUrl;
+            uploadedAnyChunk = true;
+            if (data && data.publicUrl) {
+                finalPublicUrl = data.publicUrl;
+            }
+
+            const chunkDonePercent = Math.min(totalChunks === 1 ? 100 : 99, Math.round(((i + 1) / totalChunks) * 100));
+            setUploadProgressUI(prog, chunkDonePercent);
         }
-
-        const chunkDonePercent = Math.min(totalChunks === 1 ? 100 : 99, Math.round(((i + 1) / totalChunks) * 100));
-        setUploadProgressUI(prog, chunkDonePercent);
+    } catch (err) {
+        if (uploadedAnyChunk) {
+            fetch('https://nexus-omega-jet.vercel.app/api/upload-file', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'delete', oldFileName: fileName })
+            }).catch(() => {});
+        }
+        throw err;
     }
 
     setUploadProgressUI(prog, 100);
     if (!finalPublicUrl) throw new Error('Multi-chunk upload did not return publicUrl');
-    return finalPublicUrl;
+    return { publicUrl: finalPublicUrl, storageBaseName: fileName };
 }
 
 document.getElementById("update-form")?.addEventListener("submit", async e=>{
@@ -1002,26 +1021,43 @@ document.getElementById("update-form")?.addEventListener("submit", async e=>{
     const id=document.getElementById("update-id").value, title=document.getElementById("update-title").value, subject=document.getElementById("update-subject").value, fileInput=document.getElementById("update-file").files[0], prog=document.getElementById("update-progress");
     const submitBtn = e.target.querySelector('button[type="submit"]');
     const oldUrl = e.target.dataset.oldUrl || "";
-    const oldFileName = oldUrl ? oldUrl.split('/').pop().split('?')[0] : "";
+    const currentItem = window.adminMaterialsMap[id];
+    const oldAssetName = currentItem?.storageBaseName || (oldUrl ? decodeURIComponent(oldUrl.split('/').pop().split('?')[0]).replace(/\.part\d+$/, '') : "");
     try{
         if (submitBtn) { submitBtn.disabled = true; submitBtn.style.opacity = '0.6'; }
         let updates={ title, subject, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+        let newAssetName = "";
         if(fileInput){
-            prog.classList.remove("hidden");
-            setUploadProgressUI(prog, 0);
-            const publicUrl = await uploadFileFast(fileInput, prog, oldFileName);
-            updates.fileUrl = publicUrl;
-            updates.fileType = fileInput.name.split(".").pop().toLowerCase();
-            const currentItem = window.adminMaterialsMap[id];
-            const currentVer = (currentItem && typeof currentItem.version === 'number') ? currentItem.version : (parseInt(currentItem?.version, 10) || 1);
-            updates.version = currentVer + 1;
+            const newHash = await computeFileHash(fileInput);
+            const isDuplicate = !!(newHash && currentItem?.fileHash && newHash === currentItem.fileHash);
+            if (!isDuplicate) {
+                prog.classList.remove("hidden");
+                setUploadProgressUI(prog, 0);
+                const uploaded = await uploadFileFast(fileInput, prog);
+                const publicUrl = uploaded.publicUrl;
+                newAssetName = uploaded.storageBaseName;
+                updates.fileUrl = publicUrl;
+                updates.storageBaseName = newAssetName;
+                updates.fileSize = fileInput.size;
+                if (newHash) updates.fileHash = newHash;
+                updates.fileType = fileInput.name.split(".").pop().toLowerCase();
+                const currentVer = (currentItem && typeof currentItem.version === 'number') ? currentItem.version : (parseInt(currentItem?.version, 10) || 1);
+                updates.version = currentVer + 1;
 
-            if (window.pwaHelper && typeof window.pwaHelper.invalidateMaterialCache === 'function') {
-                await window.pwaHelper.invalidateMaterialCache(id, oldUrl);
-                await window.pwaHelper.invalidateMaterialCache(id, publicUrl);
+                if (window.pwaHelper && typeof window.pwaHelper.invalidateMaterialCache === 'function') {
+                    await window.pwaHelper.invalidateMaterialCache(id, oldUrl);
+                    await window.pwaHelper.invalidateMaterialCache(id, publicUrl);
+                }
             }
         }
         await db.collection("materials").doc(id).update(updates);
+        if (newAssetName && oldAssetName && oldAssetName !== newAssetName) {
+            fetch('https://nexus-omega-jet.vercel.app/api/upload-file', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'delete', oldFileName: oldAssetName })
+            }).catch(err => console.warn('Old file cleanup notice:', err));
+        }
         if (window.adminMaterialsMap[id]) {
             Object.assign(window.adminMaterialsMap[id], updates);
         }
@@ -1051,10 +1087,16 @@ document.getElementById("upload-form")?.addEventListener("submit", async e=>{
         if (submitBtn) { submitBtn.disabled = true; submitBtn.style.opacity = '0.6'; }
         prog.classList.remove("hidden");
         setUploadProgressUI(prog, 0);
-        const publicUrl = await uploadFileFast(fileInput, prog);
+        const [{ publicUrl, storageBaseName }, fileHash] = await Promise.all([
+            uploadFileFast(fileInput, prog),
+            computeFileHash(fileInput)
+        ]);
         const user=auth.currentUser;
         await db.collection("materials").add({
             title, subject, fileUrl: publicUrl,
+            storageBaseName,
+            fileSize: fileInput.size,
+            fileHash: fileHash || null,
             fileType: fileInput.name.split(".").pop().toLowerCase(),
             uploaderId: user?user.uid:"admin", uploaderName: user? (user.displayName||"Admin"):"Admin",
             version: 1,

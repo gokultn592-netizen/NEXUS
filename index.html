@@ -1686,59 +1686,79 @@
         }
     }
 
+    async function computeFileHash(file) {
+        try {
+            if (!window.crypto || !window.crypto.subtle) return null;
+            const buf = await file.arrayBuffer();
+            const hashBuf = await window.crypto.subtle.digest('SHA-256', buf);
+            return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        } catch (_) {
+            return null;
+        }
+    }
+
     async function uploadFileFast(fileInput, prog) {
         const cleanBase = fileInput.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const fileName = `${Date.now()}_${cleanBase}`;
 
         setUploadProgressUI(prog, 5);
 
-        // SECURITY: Direct browser upload (Option 1) removed — HF_TOKEN never exposed to client.
-        // All uploads go through server-side chunked proxy (Vercel) which keeps HF_TOKEN server-side.
-        // This is slightly slower but completely secure.
-
         // Multi-chunk upload via Vercel proxy (secure, server-side HF_TOKEN)
         const uploadId = Date.now() + '_' + Math.random().toString(36).slice(2,8);
         const totalChunks = Math.ceil(fileInput.size / CHUNK_SIZE_BYTES);
         let finalPublicUrl = null;
         let assetId = null;
+        let uploadedAnyChunk = false;
 
-        for (let i = 0; i < totalChunks; i++) {
-            const chunkBlob = fileInput.slice(i * CHUNK_SIZE_BYTES, (i + 1) * CHUNK_SIZE_BYTES);
-            const base64 = await new Promise((res, rej) => {
-                const reader = new FileReader();
-                reader.onload = () => res(reader.result);
-                reader.onerror = rej;
-                reader.readAsDataURL(chunkBlob);
-            });
+        try {
+            for (let i = 0; i < totalChunks; i++) {
+                const chunkBlob = fileInput.slice(i * CHUNK_SIZE_BYTES, (i + 1) * CHUNK_SIZE_BYTES);
+                const base64 = await new Promise((res, rej) => {
+                    const reader = new FileReader();
+                    reader.onload = () => res(reader.result);
+                    reader.onerror = rej;
+                    reader.readAsDataURL(chunkBlob);
+                });
 
-            const prevBytes = i * CHUNK_SIZE_BYTES;
-            const currentChunkSize = chunkBlob.size;
+                const prevBytes = i * CHUNK_SIZE_BYTES;
+                const currentChunkSize = chunkBlob.size;
 
-            const payload = {
-                uploadId,
-                chunkIndex: i,
-                totalChunks,
-                fileName,
-                chunkData: base64
-            };
+                const payload = {
+                    uploadId,
+                    chunkIndex: i,
+                    totalChunks,
+                    fileName,
+                    chunkData: base64
+                };
 
-            const data = await uploadChunkWithProgress(payload, (loaded, total) => {
-                const chunkRatio = Math.min(1, loaded / total);
-                const currentTotalBytes = prevBytes + (chunkRatio * currentChunkSize);
-                const percent = Math.min(99, Math.round((currentTotalBytes / fileInput.size) * 100));
-                setUploadProgressUI(prog, percent);
-            });
+                const data = await uploadChunkWithProgress(payload, (loaded, total) => {
+                    const chunkRatio = Math.min(1, loaded / total);
+                    const currentTotalBytes = prevBytes + (chunkRatio * currentChunkSize);
+                    const percent = Math.min(99, Math.round((currentTotalBytes / fileInput.size) * 100));
+                    setUploadProgressUI(prog, percent);
+                });
 
-            if (data && data.publicUrl) finalPublicUrl = data.publicUrl;
-            if (data && data.assetId) assetId = data.assetId;
+                uploadedAnyChunk = true;
+                if (data && data.publicUrl) finalPublicUrl = data.publicUrl;
+                if (data && data.assetId) assetId = data.assetId;
 
-            const chunkDonePercent = Math.min(totalChunks === 1 ? 100 : 99, Math.round(((i + 1) / totalChunks) * 100));
-            setUploadProgressUI(prog, chunkDonePercent);
+                const chunkDonePercent = Math.min(totalChunks === 1 ? 100 : 99, Math.round(((i + 1) / totalChunks) * 100));
+                setUploadProgressUI(prog, chunkDonePercent);
+            }
+        } catch (err) {
+            if (uploadedAnyChunk) {
+                fetch('https://nexus-omega-jet.vercel.app/api/upload-file', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'delete', oldFileName: fileName })
+                }).catch(() => {});
+            }
+            throw err;
         }
 
         setUploadProgressUI(prog, 100);
         if (!finalPublicUrl) throw new Error('Multi-chunk upload did not return publicUrl');
-        return { publicUrl: finalPublicUrl, assetId: assetId || null };
+        return { publicUrl: finalPublicUrl, assetId: assetId || fileName };
     }
 
     document.getElementById('upload-form').addEventListener('submit', async (e)=>{
@@ -1755,13 +1775,19 @@
         const submitBtn=e.target.querySelector('button[type="submit"]');
         submitBtn.disabled=true; submitBtn.style.opacity='.6';
         try{
-            const { publicUrl, assetId } = await uploadFileFast(file, progress);
+            const [{ publicUrl, assetId }, fileHash] = await Promise.all([
+                uploadFileFast(file, progress),
+                computeFileHash(file)
+            ]);
             const textSpan = progress.querySelector('.progress-text') || progress.querySelector('span');
             if (textSpan) textSpan.textContent = 'Saving to database…';
             const userDoc=await getUserData(currentUser.uid);
             const uploaderName=userDoc && userDoc.data ? userDoc.data.name : (currentUser.displayName||currentUser.email);
             await db.collection('materials').add({
                 title, subject, fileUrl: publicUrl,
+                storageBaseName: assetId || null,
+                fileSize: file.size,
+                fileHash: fileHash || null,
                 githubAssetId: assetId || null,
                 fileType: file.name.split('.').pop().toLowerCase(),
                 uploaderId: currentUser.uid, uploaderName,

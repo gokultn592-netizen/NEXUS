@@ -10,7 +10,8 @@ const ALLOWED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 
 
 function sanitizeFilename(name) {
     if (!name || typeof name !== 'string') return '';
-    const clean = name.split('?')[0];
+    let clean = name.split('?')[0];
+    try { clean = decodeURIComponent(clean); } catch (_) {}
     const base = clean.split(/[/\\]/).pop();
     return base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
 }

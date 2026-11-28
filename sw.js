@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nexus-shell-v95';
+const CACHE_NAME = 'nexus-shell-v96';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
