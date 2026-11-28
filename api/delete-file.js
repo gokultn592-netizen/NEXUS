@@ -1,4 +1,5 @@
 const { deleteFiles, listFiles } = require('@huggingface/hub');
+const { applyCors, verifyFirebaseUser } = require('./_auth');
 
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'zip', 'png', 'jpg', 'jpeg']);
 
@@ -44,13 +45,15 @@ async function deleteFromHuggingFace(token, repo, fileName) {
 }
 
 module.exports = async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
+    applyCors(req, res, 'POST, OPTIONS');
 
     if (req.method === 'OPTIONS') return res.status(200).end();
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+    const authResult = await verifyFirebaseUser(req, ['admin']);
+    if (!authResult.ok) {
+        return res.status(authResult.status).json({ error: authResult.error });
+    }
 
     const token = process.env.HF_TOKEN || process.env.GITHUB_TOKEN;
     const repo = process.env.HF_REPO || process.env.GITHUB_REPO || 'ThalaivarGokul447/nexus-materials';

@@ -758,8 +758,7 @@ function initAuthListener(){
                 }
             } catch(e) {
                 console.warn('[Admin Auth] Error fetching role from Firestore:', e);
-                const cachedRole = localStorage.getItem('nexus_user_role_' + user.uid);
-                if (cachedRole) data = { role: cachedRole };
+                data = null;
             }
 
             if(!data || data.role!=="admin"){ 
@@ -860,6 +859,12 @@ window.adminViewMaterial = function(id, btn) {
         window.open(f.fileUrl, '_blank');
     }
 };
+async function getAuthHeader(){
+    const user = auth?.currentUser;
+    if(!user) throw new Error("Authentication required");
+    const token = await user.getIdToken();
+    return { "Content-Type": "application/json", "Authorization": `Bearer ${token}` };
+}
 async function deleteFile(id){
     const f = window.adminMaterialsMap[id];
     const url = f ? (f.fileUrl || '') : '';
@@ -868,9 +873,10 @@ async function deleteFile(id){
         await db.collection("materials").doc(id).delete();
         if(url && (url.includes("huggingface.co") || url.includes("backblazeb2.com"))){
             try{
+                const headers = await getAuthHeader();
                 await fetch("https://nexus-omega-jet.vercel.app/api/delete-file",{
                     method:"POST",
-                    headers:{"Content-Type":"application/json"},
+                    headers,
                     body:JSON.stringify({fileUrl:url})
                 });
             }catch(e){ console.warn('Backend delete notice:', e); }
@@ -892,11 +898,12 @@ window.openUpdateModal=function(id){
 updateModal?.addEventListener("click",e=>{ if(e.target===updateModal) updateModal.classList.remove("active"); });
 const CHUNK_SIZE_BYTES = 3.2 * 1024 * 1024;
 
-function uploadChunkWithProgress(payload, onProgress) {
+function uploadChunkWithProgress(payload, onProgress, idToken) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', 'https://nexus-omega-jet.vercel.app/api/upload-file');
         xhr.setRequestHeader('Content-Type', 'application/json');
+        if (idToken) xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
         if (xhr.upload && onProgress) {
             xhr.upload.onprogress = (evt) => {
                 if (evt.lengthComputable && evt.total > 0) {
@@ -964,6 +971,9 @@ async function uploadFileFast(fileInput, prog) {
     let finalPublicUrl = null;
     let uploadedAnyChunk = false;
 
+    const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+    if (!idToken) throw new Error('Authentication required for upload');
+
     try {
         for (let i = 0; i < totalChunks; i++) {
             const chunkBlob = fileInput.slice(i * CHUNK_SIZE_BYTES, (i + 1) * CHUNK_SIZE_BYTES);
@@ -990,7 +1000,7 @@ async function uploadFileFast(fileInput, prog) {
                 const currentTotalBytes = prevBytes + (chunkRatio * currentChunkSize);
                 const percent = Math.min(99, Math.round((currentTotalBytes / fileInput.size) * 100));
                 setUploadProgressUI(prog, percent);
-            });
+            }, idToken);
 
             uploadedAnyChunk = true;
             if (data && data.publicUrl) {
@@ -1004,7 +1014,7 @@ async function uploadFileFast(fileInput, prog) {
         if (uploadedAnyChunk) {
             fetch('https://nexus-omega-jet.vercel.app/api/upload-file', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
                 body: JSON.stringify({ action: 'delete', oldFileName: fileName })
             }).catch(() => {});
         }
@@ -1052,11 +1062,11 @@ document.getElementById("update-form")?.addEventListener("submit", async e=>{
         }
         await db.collection("materials").doc(id).update(updates);
         if (newAssetName && oldAssetName && oldAssetName !== newAssetName) {
-            fetch('https://nexus-omega-jet.vercel.app/api/upload-file', {
+            getAuthHeader().then(headers => fetch('https://nexus-omega-jet.vercel.app/api/upload-file', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify({ action: 'delete', oldFileName: oldAssetName })
-            }).catch(err => console.warn('Old file cleanup notice:', err));
+            })).catch(err => console.warn('Old file cleanup notice:', err));
         }
         if (window.adminMaterialsMap[id]) {
             Object.assign(window.adminMaterialsMap[id], updates);
