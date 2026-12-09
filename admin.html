@@ -534,7 +534,7 @@
             <div id="members" class="tab-panel active">
                 <div class="flex items-center justify-between gap-4">
                     <h2 class="font-display text-[18px] font-[700] tracking-[-0.02em]">Manage Members</h2>
-                    <span class="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[11px] tracking-[0.14em] text-zinc-500">ROLES: PENDING / FRIEND / ADMIN</span>
+                    <span id="members-count-pill" class="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[11px] tracking-[0.14em] text-zinc-500">TOTAL MEMBERS: —</span>
                 </div>
                 <p class="mt-2 text-[13px] leading-5 text-zinc-500">Update roles or remove users entirely. Name edits prompt confirmation.</p>
                 <div class="mt-6 overflow-x-auto rounded-2xl border border-white/10">
@@ -786,12 +786,20 @@ function loadMembers(){
     if(!db) return;
     db.collection("users").onSnapshot(snap=>{
         const tbody=document.getElementById("members-tbody"); tbody.innerHTML="";
+        const members=[];
+        snap.forEach(doc=>{ members.push({ id: doc.id, data: doc.data() }); });
+        members.sort((a,b)=>{
+            const aPend = a.data.role === 'pending' ? 0 : 1;
+            const bPend = b.data.role === 'pending' ? 0 : 1;
+            return aPend - bPend;
+        });
+        const pill=document.getElementById("members-count-pill");
+        if(pill) pill.textContent=`TOTAL MEMBERS: ${members.length}`;
         const frag=document.createDocumentFragment();
-        snap.forEach(doc=>{
-            const u=doc.data();
+        members.forEach(({id, data: u})=>{
             const tr=document.createElement("tr");
             tr.className="hover:bg-white/[0.02] transition-colors";
-            tr.innerHTML=`<td class="px-4 py-3"><input type="text" value="${escapeAttr(u.name||'N/A')}" onblur="adminUpdateUserName('${escapeAttr(doc.id)}', this.value)" class="w-full bg-transparent text-sm font-[500] text-white outline-none"></td><td class="px-4 py-3 text-xs text-zinc-400">${escapeHtml(u.email||'')}</td><td class="px-4 py-3"><select onchange="updateRole('${escapeAttr(doc.id)}', this.value)" class="rounded-full border border-white/10 bg-[#141416] px-3 py-1 text-xs text-white"><option value="pending" ${u.role==='pending'?'selected':''}>Pending</option><option value="friend" ${u.role==='friend'?'selected':''}>Friend</option><option value="admin" ${u.role==='admin'?'selected':''}>Admin</option></select></td><td class="px-4 py-3"><button onclick="deleteMember('${escapeAttr(doc.id)}')" class="rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/20">Delete</button></td>`;
+            tr.innerHTML=`<td class="px-4 py-3"><input type="text" value="${escapeAttr(u.name||'N/A')}" onblur="adminUpdateUserName('${escapeAttr(id)}', this.value)" class="w-full bg-transparent text-sm font-[500] text-white outline-none"></td><td class="px-4 py-3 text-xs text-zinc-400">${escapeHtml(u.email||'')}</td><td class="px-4 py-3"><select onchange="updateRole('${escapeAttr(id)}', this.value)" class="rounded-full border border-white/10 bg-[#141416] px-3 py-1 text-xs text-white"><option value="pending" ${u.role==='pending'?'selected':''}>Pending</option><option value="friend" ${u.role==='friend'?'selected':''}>Friend</option><option value="admin" ${u.role==='admin'?'selected':''}>Admin</option></select></td><td class="px-4 py-3"><button onclick="deleteMember('${escapeAttr(id)}')" class="rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/20">Delete</button></td>`;
             frag.appendChild(tr);
         });
         tbody.appendChild(frag);
