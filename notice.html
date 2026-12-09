@@ -696,15 +696,12 @@ function initAuthListener(){
                 renderUser(user, role);
                 document.getElementById("post-notice-btn")?.classList.remove("hidden");
                 loadNotices();
-            } else if (snapExists && role === "pending") {
-                // Show pending state without signing out (consistent with index.html behaviour)
+            } else {
+                // Fail closed: pending or missing role cannot access contributor features
                 renderUser(user, 'Pending Approval');
                 const grid = document.getElementById('notice-grid');
                 if(grid) grid.innerHTML = '<div class="col-span-full rounded-[20px] border border-dashed border-amber-500/20 bg-amber-500/[0.04] p-10 text-center"><div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-500/10 text-amber-300"><i data-lucide="clock" class="h-5 w-5"></i></div><h3 class="mt-4 font-display text-[18px] font-[700]">Waiting for approval</h3><p class="mx-auto mt-2 max-w-[44ch] text-sm text-zinc-500">Your account is pending admin approval. Check back soon.</p></div>';
                 refreshIcons();
-            } else {
-                renderUser(user, role || 'friend');
-                loadNotices();
             }
         } else { currentUser=null; userData=null; renderLoggedOut(); loadNotices(); }
         refreshIcons();

@@ -5,7 +5,7 @@
 const { uploadFile, deleteFiles, listFiles } = require('@huggingface/hub');
 const { applyCors, verifyFirebaseUser } = require('./_auth');
 
-const ALLOWED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'zip', 'png', 'jpg', 'jpeg']);
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'zip', 'png', 'jpg', 'jpeg', 'webp', 'heic']);
 
 function sanitizeFilename(name) {
     if (!name || typeof name !== 'string') return '';
@@ -85,6 +85,7 @@ async function deleteFromHuggingFace(token, repo, fileName) {
         }
     } catch (e) {
         console.warn('[HF Delete] Notice:', e.message);
+        throw e;
     }
 }
 
@@ -93,8 +94,8 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'OPTIONS') return res.status(200).end();
 
-    const token = process.env.HF_TOKEN || process.env.GITHUB_TOKEN;
-    const repo = process.env.HF_REPO || process.env.GITHUB_REPO || 'ThalaivarGokul447/nexus-materials';
+    const token = process.env.HF_TOKEN;
+    const repo = process.env.HF_REPO || 'ThalaivarGokul447/nexus-materials';
 
     if (!token) {
         return res.status(500).json({ error: 'HF_TOKEN environment variable is not configured' });
@@ -115,30 +116,16 @@ module.exports = async function handler(req, res) {
 
     try {
 
-        // Action: Get upload credentials for direct client-side single-commit upload (Option 1)
-        // SECURITY FIX: Return only repo info; HF_TOKEN never exposed to client.
-        // Client uses browser-side @huggingface/hub with token from secure HTTP-only cookie or
-        // falls back to server-side chunked upload via this same API.
-        if (action === 'get_upload_auth') {
-            if (oldFileName) {
-                const safeOld = sanitizeFilename(oldFileName);
-                if (safeOld) {
-                    deleteFromHuggingFace(token, repo, safeOld).catch(e => console.warn('Old file delete notice:', e));
-                }
+        // Action: Delete old asset if replacing (admin only)
+        if (action === 'delete') {
+            if (!oldFileName) {
+                return res.status(400).json({ error: 'Missing oldFileName for delete action' });
             }
-            return res.status(200).json({
-                success: true,
-                repo: repo
-                // token: REMOVED - never expose HF_TOKEN to browser
-            });
-        }
-
-        // Action: Delete old asset if replacing
-        if (action === 'delete' && oldFileName) {
             const safeOld = sanitizeFilename(oldFileName);
-            if (safeOld) {
-                await deleteFromHuggingFace(token, repo, safeOld);
+            if (!safeOld) {
+                return res.status(400).json({ error: 'Invalid oldFileName' });
             }
+            await deleteFromHuggingFace(token, repo, safeOld);
             return res.status(200).json({ success: true, message: 'Material deleted from HuggingFace' });
         }
 
@@ -165,14 +152,12 @@ module.exports = async function handler(req, res) {
         }
 
         const cleanBase64 = chunkData.replace(/^data:[^;]+;base64,/, '').replace(/[\r\n\s]/g, '');
+        if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+            return res.status(400).json({ error: 'Invalid base64 chunkData' });
+        }
         const chunkBuffer = Buffer.from(cleanBase64, 'base64');
-
-        // Delete old file ONLY if base name changed (e.g., replaced with a completely different file)
-        const safeOldFileName = sanitizeFilename(oldFileName);
-        const oldBase = getCleanBaseFileName(safeOldFileName);
-        const newBase = getCleanBaseFileName(safeFileName);
-        if (oldBase && oldBase !== newBase && numChunkIndex === 0) {
-            await deleteFromHuggingFace(token, repo, oldBase).catch(e => console.warn('Old file delete notice:', e));
+        if (!chunkBuffer.length) {
+            return res.status(400).json({ error: 'Empty chunkData' });
         }
 
         // Single chunk upload (<= 3.2MB file)
@@ -182,8 +167,7 @@ module.exports = async function handler(req, res) {
                 success: true,
                 status: 'completed',
                 publicUrl: publicUrl,
-                assetName: safeFileName,
-                assetId: safeFileName // for client compatibility
+                assetName: safeFileName
             });
         }
 
@@ -201,7 +185,7 @@ module.exports = async function handler(req, res) {
             totalChunks: numTotalChunks,
             publicUrl: finalUrl,
             chunkUrl: chunkPublicUrl,
-            assetId: safeFileName // for client compatibility
+            assetName: safeFileName
         });
 
     } catch (error) {

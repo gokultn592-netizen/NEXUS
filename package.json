@@ -5,5 +5,8 @@
   "scripts": {},
   "dependencies": {
     "@huggingface/hub": "^0.21.0"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

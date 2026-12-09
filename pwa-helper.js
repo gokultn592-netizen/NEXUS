@@ -145,10 +145,19 @@ const pwaHelper = {
         });
     },
     
-    getCachedRecord(id) {
+    async ensureDb() {
+        if (this.db) return this.db;
+        if (!this._dbPromise) {
+            this._dbPromise = this.openDb().then(db => { this.db = db; return db; }).catch(() => null);
+        }
+        return this._dbPromise;
+    },
+
+    async getCachedRecord(id) {
+        const db = await this.ensureDb();
         return new Promise((resolve, reject) => {
-            if (!this.db) return resolve(null);
-            const tx = this.db.transaction('file_versions', 'readonly');
+            if (!db) return resolve(null);
+            const tx = db.transaction('file_versions', 'readonly');
             const store = tx.objectStore('file_versions');
             const request = store.get(id);
             request.onsuccess = () => resolve(request.result);
@@ -156,11 +165,12 @@ const pwaHelper = {
         });
     },
     
-    saveCachedRecord(id, fileUrl, version) {
+    async saveCachedRecord(id, fileUrl, version) {
         const numVersion = parseInt(version, 10) || 1;
+        const db = await this.ensureDb();
         return new Promise((resolve, reject) => {
-            if (!this.db) return resolve();
-            const tx = this.db.transaction('file_versions', 'readwrite');
+            if (!db) return resolve();
+            const tx = db.transaction('file_versions', 'readwrite');
             const store = tx.objectStore('file_versions');
             const request = store.put({ id, fileUrl, version: numVersion, cachedAt: Date.now() });
             request.onsuccess = () => resolve();
@@ -168,10 +178,11 @@ const pwaHelper = {
         });
     },
     
-    deleteCachedRecord(id) {
+    async deleteCachedRecord(id) {
+        const db = await this.ensureDb();
         return new Promise((resolve, reject) => {
-            if (!this.db) return resolve();
-            const tx = this.db.transaction('file_versions', 'readwrite');
+            if (!db) return resolve();
+            const tx = db.transaction('file_versions', 'readwrite');
             const store = tx.objectStore('file_versions');
             const request = store.delete(id);
             request.onsuccess = () => resolve();
@@ -203,13 +214,18 @@ const pwaHelper = {
     // Background Smart Sync — Silently pre-caches top 3 recent materials in background
     // Runs with a 2.5s delay so initial page render and notices load with 100% bandwidth
     async checkAndSyncFiles(materials) {
-        if (!navigator.onLine || !this.db || !materials || !materials.length) return;
+        if (!navigator.onLine || !materials || !materials.length) return;
+        await this.ensureDb();
+        if (!this.db) return;
         if (this._syncTimer) {
             clearTimeout(this._syncTimer);
         }
         this._syncTimer = setTimeout(async () => {
             this._syncTimer = null;
-            if (this._isSyncing) return;
+            if (this._isSyncing) {
+                this._pendingSyncMaterials = materials;
+                return;
+            }
             this._isSyncing = true;
             try {
                 // Select top 3 most recently created or updated materials
@@ -259,6 +275,11 @@ const pwaHelper = {
                 console.warn('[PWA Sync] Background pre-cache notice:', err);
             } finally {
                 this._isSyncing = false;
+                if (this._pendingSyncMaterials) {
+                    const next = this._pendingSyncMaterials;
+                    this._pendingSyncMaterials = null;
+                    this.checkAndSyncFiles(next);
+                }
             }
         }, 2500);
     },
@@ -279,17 +300,26 @@ const pwaHelper = {
         const mimeType = this.getMimeType(fileUrl || '', assetId || '');
 
         const isGitHubUrl = (fileUrl || '').includes('github.com') || (fileUrl || '').includes('githubusercontent.com');
+        const numericAssetId = /^\d+$/.test(String(assetId || '').trim()) ? String(assetId).trim() : '';
 
-        // For legacy GitHub URLs or asset IDs, use serverless proxy /api/download-file
-        if (isGitHubUrl || assetId) {
+        // For legacy GitHub URLs or numeric GitHub asset IDs, use serverless proxy /api/download-file
+        if (isGitHubUrl || numericAssetId) {
             let apiUrl = '';
-            if (assetId) {
-                apiUrl = `https://nexus-omega-jet.vercel.app/api/download-file?assetId=${encodeURIComponent(assetId)}&view=inline`;
+            if (numericAssetId) {
+                apiUrl = `https://nexus-omega-jet.vercel.app/api/download-file?assetId=${encodeURIComponent(numericAssetId)}&view=inline`;
             } else if (fileUrl) {
                 apiUrl = `https://nexus-omega-jet.vercel.app/api/download-file?url=${encodeURIComponent(fileUrl)}&view=inline`;
             }
 
-            const res = await fetch(apiUrl, { cache: 'no-cache' });
+            const fetchOpts = { cache: 'no-cache' };
+            try {
+                if (window.firebase && firebase.auth && firebase.auth().currentUser) {
+                    const idToken = await firebase.auth().currentUser.getIdToken();
+                    if (idToken) fetchOpts.headers = { 'Authorization': `Bearer ${idToken}` };
+                }
+            } catch (_) {}
+
+            const res = await fetch(apiUrl, fetchOpts);
             if (!res.ok) throw new Error(`Failed to fetch material binary (${res.status})`);
             const arrayBuf = await res.arrayBuffer();
             return new Blob([arrayBuf], { type: mimeType });

@@ -1,13 +1,14 @@
 const { deleteFiles, listFiles } = require('@huggingface/hub');
 const { applyCors, verifyFirebaseUser } = require('./_auth');
 
-const ALLOWED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'zip', 'png', 'jpg', 'jpeg']);
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'zip', 'png', 'jpg', 'jpeg', 'webp', 'heic']);
 
 function sanitizeFilename(name) {
     if (!name || typeof name !== 'string') return '';
-    const clean = name.split('?')[0];
+    let clean = name.split('?')[0];
+    try { clean = decodeURIComponent(clean); } catch (_) {}
     const base = clean.split(/[/\\]/).pop();
-    return base.replace(/[^a-zA-Z0-9._-]/g, '_');
+    return base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
 }
 
 function getCleanBaseFileName(name) {
@@ -41,6 +42,7 @@ async function deleteFromHuggingFace(token, repo, fileName) {
         }
     } catch (e) {
         console.warn('[HF Delete] Notice:', e.message);
+        throw e;
     }
 }
 
@@ -55,8 +57,8 @@ module.exports = async function handler(req, res) {
         return res.status(authResult.status).json({ error: authResult.error });
     }
 
-    const token = process.env.HF_TOKEN || process.env.GITHUB_TOKEN;
-    const repo = process.env.HF_REPO || process.env.GITHUB_REPO || 'ThalaivarGokul447/nexus-materials';
+    const token = process.env.HF_TOKEN;
+    const repo = process.env.HF_REPO || 'ThalaivarGokul447/nexus-materials';
 
     if (!token) {
         return res.status(500).json({ error: 'HF_TOKEN environment variable is not configured' });
@@ -72,10 +74,13 @@ module.exports = async function handler(req, res) {
         let rawFileName = null;
         try {
             const urlObj = new URL(fileUrl);
+            if (urlObj.hostname !== 'huggingface.co' && !urlObj.hostname.endsWith('.huggingface.co')) {
+                return res.status(403).json({ error: 'Only Hugging Face URLs are permitted for deletion' });
+            }
             const parts = urlObj.pathname.split('/');
             rawFileName = decodeURIComponent(parts[parts.length - 1]);
         } catch (e) {
-            const match = fileUrl.match(/\/([^\/]+)$/);
+            const match = fileUrl.match(/(?:^|\/)([^\/]+)$/);
             rawFileName = match ? decodeURIComponent(match[1]) : null;
         }
 

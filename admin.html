@@ -782,9 +782,11 @@ function renderUser(user, role){
         refreshIcons();
     }
 }
+let membersUnsub = null;
 function loadMembers(){
     if(!db) return;
-    db.collection("users").onSnapshot(snap=>{
+    if(membersUnsub) membersUnsub();
+    membersUnsub = db.collection("users").onSnapshot(snap=>{
         const tbody=document.getElementById("members-tbody"); tbody.innerHTML="";
         const members=[];
         snap.forEach(doc=>{ members.push({ id: doc.id, data: doc.data() }); });
@@ -879,14 +881,21 @@ async function deleteFile(id){
     if(!confirm("Permanently delete this material?")) return;
     try{
         await db.collection("materials").doc(id).delete();
+        if (window.pwaHelper && typeof window.pwaHelper.invalidateMaterialCache === 'function') {
+            await window.pwaHelper.invalidateMaterialCache(id, url);
+        }
         if(url && (url.includes("huggingface.co") || url.includes("backblazeb2.com"))){
             try{
                 const headers = await getAuthHeader();
-                await fetch("https://nexus-omega-jet.vercel.app/api/delete-file",{
+                const delRes = await fetch("https://nexus-omega-jet.vercel.app/api/delete-file",{
                     method:"POST",
                     headers,
                     body:JSON.stringify({fileUrl:url})
                 });
+                if (!delRes.ok) {
+                    const errBody = await delRes.json().catch(() => ({}));
+                    console.warn('Backend delete error:', delRes.status, errBody.error || delRes.statusText);
+                }
             }catch(e){ console.warn('Backend delete notice:', e); }
         }
     }catch(e){ alert("Error: "+e.message); }
@@ -968,6 +977,9 @@ async function computeFileHash(file) {
 }
 
 async function uploadFileFast(fileInput, prog) {
+    if (!fileInput || fileInput.size === 0) {
+        throw new Error('Cannot upload an empty (0-byte) file');
+    }
     const cleanBase = fileInput.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const fileName = `${Date.now()}_${cleanBase}`;
 

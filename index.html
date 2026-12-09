@@ -1721,6 +1721,9 @@
     }
 
     async function uploadFileFast(fileInput, prog) {
+        if (!fileInput || fileInput.size === 0) {
+            throw new Error('Cannot upload an empty (0-byte) file');
+        }
         const cleanBase = fileInput.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const fileName = `${Date.now()}_${cleanBase}`;
 
@@ -1766,7 +1769,7 @@
 
                 uploadedAnyChunk = true;
                 if (data && data.publicUrl) finalPublicUrl = data.publicUrl;
-                if (data && data.assetId) assetId = data.assetId;
+                if (data && (data.assetName || data.assetId)) assetId = data.assetName || data.assetId;
 
                 const chunkDonePercent = Math.min(totalChunks === 1 ? 100 : 99, Math.round(((i + 1) / totalChunks) * 100));
                 setUploadProgressUI(prog, chunkDonePercent);
@@ -1814,7 +1817,6 @@
                 storageBaseName: assetId || null,
                 fileSize: file.size,
                 fileHash: fileHash || null,
-                githubAssetId: assetId || null,
                 fileType: file.name.split('.').pop().toLowerCase(),
                 uploaderId: currentUser.uid, uploaderName,
                 version: 1,

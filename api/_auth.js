@@ -34,6 +34,7 @@ async function verifyFirebaseUser(req, requiredRoles = ['admin']) {
         return { ok: false, status: 500, error: 'FIREBASE_API_KEY is not configured' };
     }
 
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'nexus-e7a36';
     let uid = null;
     try {
         const lookupRes = await fetch(
@@ -41,28 +42,40 @@ async function verifyFirebaseUser(req, requiredRoles = ['admin']) {
             {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idToken })
+                body: JSON.stringify({ idToken }),
+                signal: AbortSignal.timeout(8000)
             }
         );
+        if (lookupRes.status >= 500) {
+            return { ok: false, status: 502, error: 'Auth service temporarily unavailable' };
+        }
         if (!lookupRes.ok) {
             return { ok: false, status: 401, error: 'Invalid or expired Firebase ID token' };
         }
         const lookupData = await lookupRes.json();
-        uid = lookupData?.users?.[0]?.localId || null;
-        if (!uid) {
+        const userRecord = lookupData?.users?.[0];
+        if (!userRecord || !userRecord.localId) {
             return { ok: false, status: 401, error: 'Unable to resolve authenticated user' };
         }
+        if (userRecord.disabled) {
+            return { ok: false, status: 403, error: 'Account is disabled' };
+        }
+        uid = userRecord.localId;
     } catch (e) {
-        return { ok: false, status: 401, error: 'Token verification failed' };
+        return { ok: false, status: 503, error: 'Token verification service unreachable' };
     }
 
     try {
         const docRes = await fetch(
-            `https://firestore.googleapis.com/v1/projects/nexus-e7a36/databases/(default)/documents/users/${encodeURIComponent(uid)}`,
+            `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/users/${encodeURIComponent(uid)}`,
             {
-                headers: { Authorization: `Bearer ${idToken}` }
+                headers: { Authorization: `Bearer ${idToken}` },
+                signal: AbortSignal.timeout(8000)
             }
         );
+        if (docRes.status >= 500) {
+            return { ok: false, status: 502, error: 'Role service temporarily unavailable' };
+        }
         if (!docRes.ok) {
             return { ok: false, status: 403, error: 'User role record not accessible' };
         }
@@ -73,7 +86,7 @@ async function verifyFirebaseUser(req, requiredRoles = ['admin']) {
         }
         return { ok: true, uid, role };
     } catch (e) {
-        return { ok: false, status: 403, error: 'Role verification failed' };
+        return { ok: false, status: 503, error: 'Role verification service unreachable' };
     }
 }
 

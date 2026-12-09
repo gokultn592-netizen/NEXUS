@@ -4,7 +4,7 @@
 // For Legacy GitHub Release Assets / Asset ID: Streams raw binary from GitHub API with CORS headers.
 
 const { Readable } = require('stream');
-const { applyCors } = require('./_auth');
+const { applyCors, verifyFirebaseUser } = require('./_auth');
 
 // Allowed hostnames for the streaming proxy to prevent SSRF and open proxy abuse
 const ALLOWED_HOSTS = [
@@ -14,8 +14,33 @@ const ALLOWED_HOSTS = [
     'github.com',
     'raw.githubusercontent.com',
     'github-releases.githubusercontent.com',
+    'release-assets.githubusercontent.com',
     'objects.githubusercontent.com'
 ];
+
+const MIME_BY_EXT = {
+    pdf: 'application/pdf',
+    zip: 'application/zip',
+    txt: 'text/plain; charset=utf-8',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+};
+
+function inferMimeType(filename, url, upstreamType) {
+    const cleanName = (filename || '').split('?')[0].trim();
+    let cleanUrlPath = '';
+    try { cleanUrlPath = new URL(url || '').pathname; } catch (_) { cleanUrlPath = (url || '').split('?')[0]; }
+    const candidate = cleanName || cleanUrlPath;
+    const ext = candidate.includes('.') ? candidate.split('.').pop().toLowerCase() : '';
+    if (ext && MIME_BY_EXT[ext]) return MIME_BY_EXT[ext];
+    if (upstreamType && !upstreamType.includes('octet-stream')) return upstreamType;
+    return 'application/octet-stream';
+}
 
 function isAllowedHost(hostname) {
     if (!hostname) return false;
@@ -69,6 +94,13 @@ module.exports = async function handler(req, res) {
         let targetFetchUrl = parsedUrl ? parsedUrl.href : null;
         const fetchHeaders = { 'User-Agent': 'NEXUS-App' };
 
+        if (assetId || (parsedUrl && parsedUrl.hostname === 'api.github.com')) {
+            const authResult = await verifyFirebaseUser(req, ['admin', 'friend']);
+            if (!authResult.ok) {
+                return res.status(authResult.status).json({ error: authResult.error });
+            }
+        }
+
         if (assetId) {
             if (!/^\d+$/i.test(String(assetId).trim())) {
                 return res.status(400).json({ error: 'Invalid assetId format' });
@@ -77,32 +109,38 @@ module.exports = async function handler(req, res) {
             if (token) fetchHeaders['Authorization'] = `token ${token}`;
             fetchHeaders['Accept'] = 'application/octet-stream';
         } else if (parsedUrl && parsedUrl.hostname === 'api.github.com') {
+            const expectedPrefix = `/repos/${repo}/releases/assets/`;
+            if (!parsedUrl.pathname.startsWith(expectedPrefix)) {
+                return res.status(403).json({ error: 'GitHub API path not permitted' });
+            }
             if (token) fetchHeaders['Authorization'] = `token ${token}`;
+            fetchHeaders['Accept'] = 'application/octet-stream';
         }
 
-        const fileRes = await fetch(targetFetchUrl, { headers: fetchHeaders });
+        let fileRes = await fetch(targetFetchUrl, { headers: fetchHeaders, redirect: 'manual' });
+        if (fileRes.status >= 300 && fileRes.status < 400) {
+            const loc = fileRes.headers.get('location');
+            if (!loc) return res.status(502).json({ error: 'Invalid upstream redirect' });
+            const redirectUrl = new URL(loc, targetFetchUrl);
+            if (redirectUrl.protocol !== 'https:' || !isAllowedHost(redirectUrl.hostname)) {
+                return res.status(403).json({ error: 'Redirect target not permitted' });
+            }
+            fileRes = await fetch(redirectUrl.href, { headers: { 'User-Agent': 'NEXUS-App' } });
+        }
 
         if (!fileRes.ok) {
             return res.status(fileRes.status).send(`Failed to fetch asset (${fileRes.status}): ${fileRes.statusText}`);
         }
 
         const rawContentType = fileRes.headers.get('content-type') || '';
-        let contentType = rawContentType;
-        const targetClean = ((filename || '') + ' ' + (url || '')).toLowerCase();
-
-        if (targetClean.includes('.pdf') || rawContentType.includes('octet-stream') || assetId) {
-            contentType = 'application/pdf';
-        } else if (targetClean.includes('.png')) {
-            contentType = 'image/png';
-        } else if (targetClean.includes('.jpg') || targetClean.includes('.jpeg')) {
-            contentType = 'image/jpeg';
-        }
+        const contentType = inferMimeType(filename, url, rawContentType);
 
         res.setHeader('Content-Type', contentType);
 
         const safeFilename = sanitizeFilename(filename);
+        const asciiFilename = safeFilename.replace(/[^\x20-\x7e]/g, '_');
         if (view === 'download' || (filename && view !== 'inline' && view !== '1' && view !== 'true')) {
-            res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+            res.setHeader('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
         } else {
             res.setHeader('Content-Disposition', 'inline');
         }

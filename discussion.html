@@ -694,14 +694,11 @@ function initAuthListener(){
                 renderUser(user, role);
                 document.getElementById("ask-btn")?.classList.remove("hidden");
                 loadDiscussions();
-            } else if (snapExists && role === "pending") {
+            } else {
                 renderUser(user, 'Pending Approval');
                 const grid = document.getElementById('discussion-grid');
                 if(grid) grid.innerHTML = '<div class="rounded-[20px] border border-dashed border-amber-500/20 bg-amber-500/[0.04] p-10 text-center"><div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-500/10 text-amber-300"><i data-lucide="clock" class="h-5 w-5"></i></div><h3 class="mt-4 font-display text-[18px] font-[700]">Waiting for approval</h3><p class="mx-auto mt-2 max-w-[44ch] text-sm text-zinc-500">Your account is pending admin approval. Check back soon.</p></div>';
                 refreshIcons();
-            } else {
-                renderUser(user, role || 'friend');
-                loadDiscussions();
             }
         } else { currentUser=null; userData=null; renderLoggedOut(); loadDiscussions(); }
         refreshIcons();
@@ -755,9 +752,12 @@ function tsToDate(ts){
     const d = new Date(ts);
     return isNaN(d.getTime()) ? null : d;
 }
+let discussionsUnsub = null;
+const replyUnsubs = new Map();
 function loadDiscussions(){
     if(!db) return;
-    db.collection("discussions").orderBy("createdAt","desc").onSnapshot(snap=>{
+    if(discussionsUnsub) discussionsUnsub();
+    discussionsUnsub = db.collection("discussions").orderBy("createdAt","desc").onSnapshot(snap=>{
         const grid=document.getElementById("discussion-grid"); grid.innerHTML="";
         if(snap.empty){ grid.innerHTML='<div class="rounded-[20px] border border-dashed border-white/10 bg-[#101014]/56 p-10 text-center backdrop-blur-[16px]"><div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-white/5"><i data-lucide="messages-square" class="h-5 w-5 text-zinc-500"></i></div><h3 class="mt-4 font-display text-[18px] font-[700]">No discussions yet</h3><p class="mx-auto mt-2 max-w-[40ch] text-sm text-zinc-400">Be the first to ask a question and start the conversation.</p></div>'; refreshIcons(); return; }
         const frag=document.createDocumentFragment();
@@ -769,7 +769,7 @@ function loadDiscussions(){
             const dateStr=dt ? dt.toLocaleDateString() : "Just now";
             const card=document.createElement("div");
             card.className="group relative overflow-hidden rounded-[20px] border border-white/10 bg-[#0f0f13]/48 p-6 backdrop-blur-[18px] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-all hover:border-white/15 hover:bg-[#14141a]/62 md:p-7";
-            card.innerHTML=`<div class="flex gap-3"><img src="${authorPhoto}" alt="" class="h-10 w-10 shrink-0 rounded-full object-cover"><div class="min-w-0 flex-1"><div class="flex items-start justify-between gap-3"><h3 class="font-display text-[16px] font-[700] leading-tight tracking-[-0.02em]">${escapeHtml(d.title)}</h3><span class="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] tracking-[0.14em] text-zinc-500 md:inline-flex">${escapeHtml(dateStr)}</span></div><div class="mt-1 font-mono text-[11px] tracking-wide text-zinc-500">Asked by ${escapeHtml(d.authorName)} • ${escapeHtml(dateStr)}</div><p class="mt-3 whitespace-pre-wrap text-[13.5px] leading-6 text-zinc-300">${escapeHtml(d.body)}</p>${(userData && userData.role==="admin")?`<button onclick="deleteDiscussion('${escapeAttr(doc.id)}')" class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/15"><i data-lucide="trash-2" class="h-3 w-3"></i> Delete</button>`:""}<div class="replies-section mt-6 border-t border-white/10 pt-6" id="replies-${escapeAttr(doc.id)}"></div>${userData?`<form class="reply-form mt-4 flex gap-2" onsubmit="event.preventDefault(); postReply('${escapeAttr(doc.id)}', this['reply-text'].value); this.reset();"><input type="text" name="reply-text" placeholder="Type your answer..." required class="field flex-1 !h-10 !rounded-full !text-[13.5px]"><button type="submit" class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black transition hover:bg-zinc-200"><i data-lucide="send" class="h-4 w-4"></i></button></form>`:"<p class='mt-4 rounded-full bg-white/[0.04] px-4 py-2 text-center text-xs text-zinc-500'>Sign in to reply</p>"}</div></div>`;
+            card.innerHTML=`<div class="flex gap-3"><img src="${authorPhoto}" alt="" class="h-10 w-10 shrink-0 rounded-full object-cover"><div class="min-w-0 flex-1"><div class="flex items-start justify-between gap-3"><h3 class="font-display text-[16px] font-[700] leading-tight tracking-[-0.02em]">${escapeHtml(d.title)}</h3><span class="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] tracking-[0.14em] text-zinc-500 md:inline-flex">${escapeHtml(dateStr)}</span></div><div class="mt-1 font-mono text-[11px] tracking-wide text-zinc-500">Asked by ${escapeHtml(d.authorName)} • ${escapeHtml(dateStr)}</div><p class="mt-3 whitespace-pre-wrap text-[13.5px] leading-6 text-zinc-300">${escapeHtml(d.body)}</p>${(userData && userData.role==="admin")?`<button onclick="deleteDiscussion('${escapeAttr(doc.id)}')" class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-xs font-medium text-red-300 hover:bg-red-500/15"><i data-lucide="trash-2" class="h-3 w-3"></i> Delete</button>`:""}<div class="replies-section mt-6 border-t border-white/10 pt-6" id="replies-${escapeAttr(doc.id)}"></div>${userData?`<form class="reply-form mt-4 flex gap-2" onsubmit="event.preventDefault(); postReply('${escapeAttr(doc.id)}', this['reply-text'].value, this);"><input type="text" name="reply-text" placeholder="Type your answer..." required class="field flex-1 !h-10 !rounded-full !text-[13.5px]"><button type="submit" class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black transition hover:bg-zinc-200"><i data-lucide="send" class="h-4 w-4"></i></button></form>`:"<p class='mt-4 rounded-full bg-white/[0.04] px-4 py-2 text-center text-xs text-zinc-500'>Sign in to reply</p>"}</div></div>`;
             frag.appendChild(card);
             ids.push(doc.id);
         });
@@ -779,7 +779,8 @@ function loadDiscussions(){
     });
 }
 function loadReplies(id){
-    db.collection("discussions").doc(id).collection("replies").orderBy("createdAt","asc").onSnapshot(snap=>{
+    if(replyUnsubs.has(id)){ replyUnsubs.get(id)(); replyUnsubs.delete(id); }
+    const unsub = db.collection("discussions").doc(id).collection("replies").orderBy("createdAt","asc").onSnapshot(snap=>{
         const c=document.getElementById(`replies-${id}`); if(!c) return; c.innerHTML="";
         const frag=document.createDocumentFragment();
         snap.forEach(doc=>{
@@ -793,11 +794,15 @@ function loadReplies(id){
         c.appendChild(frag);
         refreshIcons();
     });
+    replyUnsubs.set(id, unsub);
 }
-async function postReply(id, text){
+async function postReply(id, text, form){
     if(!userData) return;
-    await db.collection("discussions").doc(id).collection("replies").add({ text, authorName: userData.name||currentUser.displayName||"Anonymous", authorPhoto: currentUser.photoURL||"", authorId: currentUser.uid, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
-    await db.collection("notifications").add({ title:"New Reply", message: `${userData.name||"Someone"} replied to a discussion.`, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    try{
+        await db.collection("discussions").doc(id).collection("replies").add({ text, authorName: userData.name||currentUser.displayName||"Anonymous", authorPhoto: currentUser.photoURL||"", authorId: currentUser.uid, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+        if(form && typeof form.reset === 'function') form.reset();
+        try{ await db.collection("notifications").add({ title:"New Reply", message: `${userData.name||"Someone"} replied to a discussion.`, createdAt: firebase.firestore.FieldValue.serverTimestamp() }); }catch(_){}
+    }catch(e){ alert("Failed to post reply: " + e.message); }
 }
 const askModal=document.getElementById("ask-modal");
 document.getElementById("ask-btn")?.addEventListener("click",()=> askModal.classList.add("active"));
