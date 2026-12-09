@@ -129,47 +129,6 @@ const pwaHelper = {
                 alert('To install NEXUS as a standalone app:\n\n1. Open Chrome menu (3 dots at top right)\n2. Tap "Install app" or "Add to Home screen"\n3. Confirm App Installation!');
             }
         };
-        this.initOfflineIndicator();
-    },
-
-    initOfflineIndicator() {
-        const showBanner = (online) => {
-            let el = document.getElementById('nexus-offline-pill');
-            if (!el) {
-                el = document.createElement('div');
-                el.id = 'nexus-offline-pill';
-                el.setAttribute('role', 'status');
-                el.setAttribute('aria-live', 'polite');
-                el.style.cssText = 'position:fixed;bottom:16px;left:16px;z-index:9999;padding:6px 12px;border-radius:9999px;font-family:JetBrains Mono,monospace;font-size:11px;letter-spacing:0.06em;backdrop-filter:blur(12px);transition:opacity 0.25s ease,transform 0.25s ease;pointer-events:none;';
-                document.body.appendChild(el);
-            }
-            if (!online) {
-                el.textContent = 'OFFLINE — CACHED MODE';
-                el.style.background = 'rgba(245,158,11,0.14)';
-                el.style.border = '1px solid rgba(245,158,11,0.35)';
-                el.style.color = '#fcd34d';
-                el.style.opacity = '1';
-                el.style.transform = 'translateY(0)';
-            } else {
-                el.textContent = 'BACK ONLINE';
-                el.style.background = 'rgba(16,185,129,0.14)';
-                el.style.border = '1px solid rgba(16,185,129,0.35)';
-                el.style.color = '#6ee7b7';
-                el.style.opacity = '1';
-                el.style.transform = 'translateY(0)';
-                clearTimeout(this._onlineTimer);
-                this._onlineTimer = setTimeout(() => {
-                    el.style.opacity = '0';
-                    el.style.transform = 'translateY(8px)';
-                }, 2200);
-            }
-        };
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            if (document.body) showBanner(false);
-            else window.addEventListener('DOMContentLoaded', () => showBanner(false));
-        }
-        window.addEventListener('offline', () => showBanner(false));
-        window.addEventListener('online', () => showBanner(true));
     },
     
     openDb() {
