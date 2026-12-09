@@ -2,6 +2,10 @@
   "hosting": {
     "site": "nexus-e7a36",
     "public": ".",
+    "rewrites": [
+      { "source": "/free", "destination": "/index.html" },
+      { "source": "/free/**", "destination": "/index.html" }
+    ],
     "ignore": [
       "firebase.json",
       "**/.*",

@@ -1,7 +1,8 @@
-const CACHE_NAME = 'nexus-shell-v98';
+const CACHE_NAME = 'nexus-shell-v99';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
+  '/free',
   '/notice.html',
   '/discussion.html',
   '/admin.html',
@@ -106,61 +107,59 @@ self.addEventListener('fetch', (event) => {
     return; // Pass through directly to browser network engine
   }
 
-  // 3. Firebase Config Endpoint — Network First, fallback to Cache
+  // 3. Firebase Config Endpoint — Stale-While-Revalidate for 0ms startup + background refresh
   if (url.href.includes('/api/firebase-config')) {
     event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
+      caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+        const fetchPromise = fetch(event.request).then((response) => {
+          if (response && response.ok) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
           return response;
-        })
-        .catch(() => {
-          console.log('[Service Worker] Serving cached Firebase configuration...');
-          return caches.match(event.request, { ignoreSearch: true });
-        })
+        }).catch(() => undefined);
+        return cachedResponse || fetchPromise;
+      })
     );
     return;
   }
 
-  // 4. Navigation / HTML pages — Network-First to guarantee fresh updates without hard-refresh or clearing cookies
-  const isNavigationOrHtml = event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
+  // 4. Navigation / HTML pages — Stale-While-Revalidate for instant 0ms PWA shell launch + background refresh
+  const isNavigationOrHtml = event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/' || url.pathname === '/free' || url.pathname.startsWith('/free/');
   if (isNavigationOrHtml) {
     event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
+      caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+        const fetchPromise = fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.ok) {
             const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
           return networkResponse;
-        })
-        .catch(async () => {
-          console.log('[Service Worker] Network offline, serving cached navigation page...');
-          const cached = await caches.match(event.request, { ignoreSearch: true });
-          if (cached) return cached;
+        }).catch(async () => {
+          if (cachedResponse) return cachedResponse;
           const fallback = await caches.match('/index.html', { ignoreSearch: true });
           if (fallback) return fallback;
           return caches.match('/', { ignoreSearch: true });
-        })
+        });
+        return cachedResponse || fetchPromise;
+      })
     );
     return;
   }
 
-  // 5. Local JavaScript scripts (pwa-helper.js, particle-sphere.js) — Network-First with cache fallback
+  // 5. Local JavaScript scripts — Stale-While-Revalidate for instant launch + background update
   if (url.origin === self.location.origin && url.pathname.endsWith('.js')) {
     event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
+      caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+        const fetchPromise = fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.ok) {
             const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
           return networkResponse;
-        })
-        .catch(() => caches.match(event.request, { ignoreSearch: true }))
+        }).catch(() => undefined);
+        return cachedResponse || fetchPromise;
+      })
     );
     return;
   }
@@ -188,17 +187,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 7. External CDN assets (Google Fonts, GSAP, Tailwind, Three.js, Firebase) — Cache-First with Network Fallback
-  // Note: Fonts are scoped specifically; Google Identity & token endpoints were bypassed above
+  // 7. External CDN assets — Stale-While-Revalidate for unversioned CDNs, Cache-First for pinned versions
+  const isUnversionedCdn = url.host.includes('tailwindcss.com') || url.host === 'fonts.googleapis.com' || url.host.includes('unpkg.com');
   const isExternal = EXTERNAL_ASSETS.some(asset => url.href.startsWith(asset)) || 
-                     url.host === 'fonts.googleapis.com' || 
+                     isUnversionedCdn ||
                      url.host === 'fonts.gstatic.com' ||
-                     url.host.includes('tailwindcss.com') ||
                      url.host.includes('cdnjs.cloudflare.com') ||
-                     url.host.includes('jsdelivr.net') ||
-                     url.host.includes('unpkg.com');
+                     url.host.includes('jsdelivr.net');
 
   if (isExternal) {
+    if (isUnversionedCdn) {
+      event.respondWith(
+        caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+          const fetchPromise = fetch(event.request).then((networkResponse) => {
+            if (networkResponse && networkResponse.ok) {
+              const copy = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            }
+            return networkResponse;
+          }).catch(() => undefined);
+          return cachedResponse || fetchPromise;
+        })
+      );
+      return;
+    }
+
     event.respondWith(
       caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
         if (cachedResponse) return cachedResponse;

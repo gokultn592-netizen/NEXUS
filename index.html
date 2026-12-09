@@ -845,19 +845,25 @@
     const heroStatM=document.getElementById('hero-stat-materials');
     const heroStatS=document.getElementById('hero-stat-subjects');
 
-    // Immediate cached render before Firebase Auth initialization (0ms instant display)
-    try {
-        const cachedSubj = localStorage.getItem('nexus_cached_subjects');
-        if (cachedSubj) {
-            renderSubjectsList(JSON.parse(cachedSubj));
-        }
-        const cachedMat = localStorage.getItem('nexus_cached_materials');
-        if (cachedMat) {
-            allFilesCache = JSON.parse(cachedMat);
-            updateCounts();
-            applyFiltersAndRender();
-        }
-    } catch(e) {}
+    const isFreeRoute = window.location.pathname === '/free' || window.location.pathname.startsWith('/free/');
+
+    // Immediate cached render before Firebase Auth initialization only on /free
+    if (isFreeRoute) {
+        try {
+            const cachedSubj = localStorage.getItem('nexus_cached_subjects');
+            if (cachedSubj) {
+                renderSubjectsList(JSON.parse(cachedSubj));
+            }
+            const cachedMat = localStorage.getItem('nexus_cached_materials');
+            if (cachedMat) {
+                allFilesCache = JSON.parse(cachedMat);
+                updateCounts();
+                applyFiltersAndRender();
+            }
+        } catch(e) {}
+    } else {
+        showLockedState();
+    }
 
     // ---------- App init ----------
     const DEFAULT_FIREBASE_CONFIG = {
@@ -1142,15 +1148,29 @@
                     isAdmin=false;
                     renderUser(user,'friend',userData);
                     showUploadButton(); loadSubjects(); loadFiles();
+                }else if(isFreeRoute){
+                    isAdmin=false;
+                    renderUser(user,'Free Access', userData || {name:user.displayName});
+                    hideUploadButton(); loadSubjects(); loadFiles();
                 }else{
+                    allFilesCache=[];
+                    if(filesListener){ filesListener(); filesListener=null; }
+                    try { localStorage.removeItem('nexus_cached_materials'); localStorage.removeItem('nexus_cached_subjects'); } catch(e){}
                     showPendingState(user,userData);
                 }
             }else{
                 currentUser=null; isAdmin=false;
                 renderLoggedOut();
                 hideUploadButton();
-                loadSubjects();
-                loadFiles();
+                if(isFreeRoute){
+                    loadSubjects();
+                    loadFiles();
+                }else{
+                    allFilesCache=[];
+                    if(filesListener){ filesListener(); filesListener=null; }
+                    try { localStorage.removeItem('nexus_cached_materials'); localStorage.removeItem('nexus_cached_subjects'); } catch(e){}
+                    showLockedState();
+                }
             }
             refreshIcons();
         });
@@ -1272,13 +1292,15 @@
     }
     function renderLoggedOut(){
         loginLink.classList.remove('hidden'); loginLink.style.display='';
-        userSection.classList.add('hidden'); userSection.classList.remove('flex'); userSection.innerHTML='';
+        userSection.classList.add('hidden'); userSection.classList.remove('flex');
+        userSection.innerHTML = isFreeRoute ? '<span class="hidden items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] font-[700] tracking-[0.12em] text-emerald-300 md:inline-flex"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>FREE ACCESS</span>' : '';
+        if(isFreeRoute){ userSection.classList.remove('hidden'); userSection.classList.add('flex'); }
         if(menuUserSection) menuUserSection.innerHTML='';
         const ml=document.getElementById('menu-login'); if(ml) ml.classList.remove('hidden');
         refreshIcons();
     }
-    function showUploadButton(){ uploadFab.classList.remove('hidden'); }
-    function hideUploadButton(){ uploadFab.classList.add('hidden'); }
+    function showUploadButton(){ document.getElementById('upload-fab')?.classList.remove('hidden'); }
+    function hideUploadButton(){ document.getElementById('upload-fab')?.classList.add('hidden'); }
     function showAuthStatus(type,msg){
         authStatus.className='mt-5 rounded-xl border px-3 py-2.5 text-center text-[13px]';
         if(type==='error'){ authStatus.classList.add('border-red-500/20','bg-red-500/10','text-red-300'); }
