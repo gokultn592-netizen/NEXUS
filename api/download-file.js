@@ -25,6 +25,8 @@ const MIME_BY_EXT = {
     png: 'image/png',
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    heic: 'image/heic',
     doc: 'application/msword',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ppt: 'application/vnd.ms-powerpoint',
@@ -102,10 +104,11 @@ module.exports = async function handler(req, res) {
         }
 
         if (assetId) {
-            if (!/^\d+$/i.test(String(assetId).trim())) {
+            const cleanAssetId = String(assetId).trim();
+            if (!/^\d+$/i.test(cleanAssetId)) {
                 return res.status(400).json({ error: 'Invalid assetId format' });
             }
-            targetFetchUrl = `https://api.github.com/repos/${repo}/releases/assets/${assetId}`;
+            targetFetchUrl = `https://api.github.com/repos/${repo}/releases/assets/${cleanAssetId}`;
             if (token) fetchHeaders['Authorization'] = `token ${token}`;
             fetchHeaders['Accept'] = 'application/octet-stream';
         } else if (parsedUrl && parsedUrl.hostname === 'api.github.com') {
@@ -117,15 +120,24 @@ module.exports = async function handler(req, res) {
             fetchHeaders['Accept'] = 'application/octet-stream';
         }
 
-        let fileRes = await fetch(targetFetchUrl, { headers: fetchHeaders, redirect: 'manual' });
-        if (fileRes.status >= 300 && fileRes.status < 400) {
-            const loc = fileRes.headers.get('location');
-            if (!loc) return res.status(502).json({ error: 'Invalid upstream redirect' });
-            const redirectUrl = new URL(loc, targetFetchUrl);
-            if (redirectUrl.protocol !== 'https:' || !isAllowedHost(redirectUrl.hostname)) {
-                return res.status(403).json({ error: 'Redirect target not permitted' });
+        let currentUrl = targetFetchUrl;
+        let currentHeaders = fetchHeaders;
+        let fileRes = null;
+        for (let hop = 0; hop <= 3; hop++) {
+            fileRes = await fetch(currentUrl, { headers: currentHeaders, redirect: 'manual' });
+            if (fileRes.status >= 300 && fileRes.status < 400) {
+                if (hop === 3) return res.status(502).json({ error: 'Too many upstream redirects' });
+                const loc = fileRes.headers.get('location');
+                if (!loc) return res.status(502).json({ error: 'Invalid upstream redirect' });
+                const redirectUrl = new URL(loc, currentUrl);
+                if (redirectUrl.protocol !== 'https:' || !isAllowedHost(redirectUrl.hostname)) {
+                    return res.status(403).json({ error: 'Redirect target not permitted' });
+                }
+                currentUrl = redirectUrl.href;
+                currentHeaders = { 'User-Agent': 'NEXUS-App' };
+                continue;
             }
-            fileRes = await fetch(redirectUrl.href, { headers: { 'User-Agent': 'NEXUS-App' } });
+            break;
         }
 
         if (!fileRes.ok) {

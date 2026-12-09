@@ -74,14 +74,20 @@ module.exports = async function handler(req, res) {
         let rawFileName = null;
         try {
             const urlObj = new URL(fileUrl);
+            if (urlObj.protocol !== 'https:') {
+                return res.status(400).json({ error: 'Only HTTPS Hugging Face URLs are permitted' });
+            }
             if (urlObj.hostname !== 'huggingface.co' && !urlObj.hostname.endsWith('.huggingface.co')) {
                 return res.status(403).json({ error: 'Only Hugging Face URLs are permitted for deletion' });
             }
             const parts = urlObj.pathname.split('/');
-            rawFileName = decodeURIComponent(parts[parts.length - 1]);
+            try {
+                rawFileName = decodeURIComponent(parts[parts.length - 1]);
+            } catch (_) {
+                return res.status(400).json({ error: 'Invalid URL encoding in fileUrl' });
+            }
         } catch (e) {
-            const match = fileUrl.match(/(?:^|\/)([^\/]+)$/);
-            rawFileName = match ? decodeURIComponent(match[1]) : null;
+            return res.status(400).json({ error: 'Invalid fileUrl format' });
         }
 
         const safeFileName = sanitizeFilename(rawFileName);

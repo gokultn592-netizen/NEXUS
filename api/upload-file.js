@@ -151,7 +151,7 @@ module.exports = async function handler(req, res) {
             return res.status(413).json({ error: 'Payload chunk too large' });
         }
 
-        const cleanBase64 = chunkData.replace(/^data:[^;]+;base64,/, '').replace(/[\r\n\s]/g, '');
+        const cleanBase64 = chunkData.replace(/^data:[^,]*;base64,/i, '').replace(/[\r\n\s]/g, '');
         if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
             return res.status(400).json({ error: 'Invalid base64 chunkData' });
         }
